@@ -53,6 +53,8 @@ const PARTS = [
   { id: 'b3', slot: 'brake', name: 'Long gears', at: 3, cost: 55000, k: { gear: 23 }, good: 'Keeps pulling at 85 km/h.', bad: 'Falls asleep in every slow corner.' },
   { id: 'b2', slot: 'brake', name: 'Swap-in gear set', at: 4, cost: 150000, k: { gear: 16.5 }, adj: ['gear', 8, 26, .5, 'Best speed'], good: 'You choose the speed it pulls best at.', bad: 'Only as clever as whoever sets it.' },
 ];
+/* front and rear tyres share brands, so say which end */
+const label = p => p.slot === 'rear' || p.slot === 'front' ? /tyres|pair|slicks/i.test(p.name) ? `${p.name} (${p.slot})` : `${p.name} ${p.slot} tyres` : p.name;
 const PART = Object.fromEntries(PARTS.map(p => [p.id, p]));
 
 /* ---- what the crew can learn with. cost per level, at: course where it appears ---------------- */
@@ -74,9 +76,9 @@ const SKILL = Object.fromEntries(SKILLS.map(s => [s.id, s])), PRAC = [2, 3, 5, 8
 /* ---- goals. all of a course's goals open the next one ----------------------------------------- */
 const bb = r => Math.max(...r.D.map(d => d.bigBank));
 const GOALS = [
-  [{ id: 'lap', t: 'Get 4 cars round a full lap in one run', of: r => r.D.filter(d => d.laps >= 1).length, n: 4 }, { id: 'hold', t: 'Hold one slide for 3 seconds', of: r => Math.max(...r.D.map(d => d.long)), n: 3, u: 's' }, { id: 'both', t: 'Bank 60 points in one slide', of: r => Math.max(...r.D.map(d => d.bigBank)), n: 60 }],
+  [{ id: 'lap', t: 'Get 4 cars round a full lap in one run', of: r => r.D.filter(d => d.laps >= 1).length, n: 4 }, { id: 'hold', t: 'Hold one slide for 3 seconds', of: r => Math.max(...r.D.map(d => d.long)), n: 3, u: 's' }, { id: 'both', t: 'Bank 45 points in one slide', of: r => Math.max(...r.D.map(d => d.bigBank)), n: 45 }],
   [{ id: 'link', t: 'Link 3 corners without straightening up', of: r => corners(r), n: 3 }, { id: 'bank', t: 'Bank 150 points at once', of: bb, n: 150 }, { id: 'all', t: 'Have 5 drivers link corners in the same run', of: r => r.D.filter(d => d.links).length, n: 5 }],
-  [{ id: 'link', t: 'Link 6 corners', of: r => corners(r), n: 6 }, { id: 'hold', t: 'Bank 350 points at once', of: bb, n: 350 }, { id: 'home', t: 'Bring half the crew home after linking 4 corners each', of: r => r.D.filter(d => d.why === 'time' && d.top >= 3).length, n: 0, half: 1 }],
+  [{ id: 'link', t: 'Link 8 corners', of: r => corners(r), n: 8 }, { id: 'hold', t: 'Bank 650 points at once', of: bb, n: 650 }, { id: 'home', t: 'Bring half the crew home after linking 5 corners each', of: r => r.D.filter(d => d.why === 'time' && d.top >= 4).length, n: 0, half: 1 }],
   [{ id: 'fast', t: 'Slide at 95 km/h', of: r => r.fast * 3.6, n: 95, u: ' km/h' }, { id: 'bank', t: 'Bank 1 300 points at once', of: bb, n: 1300 }, { id: 'link', t: 'Link 5 corners', of: r => corners(r), n: 5 }],
   [{ id: 'link', t: 'Link 7 corners in the rain', of: r => corners(r), n: 7 }, { id: 'bank', t: 'Bank 600 points at once', of: bb, n: 600 }, { id: 'home', t: 'Bring half the crew home after linking 4 corners each', of: r => r.D.filter(d => d.why === 'time' && d.top >= 3).length, n: 0, half: 1 }],
   [{ id: 'link', t: 'Link 8 corners', of: r => corners(r), n: 8 }, { id: 'bank', t: 'Bank 1 700 points at once', of: bb, n: 1700 }, { id: 'team', t: 'Have 8 drivers link 5 corners in the same run', of: r => r.D.filter(d => d.top >= 4).length, n: 8 }],
@@ -91,7 +93,7 @@ const corners = r => { const m = Math.max(...r.D.map(d => d.top)); return m ? m 
 /* ---- bets. somebody at the side of the road says it can't be done with that car. optional, one time, well paid ---- */
 const home = (r, f) => r.D.filter(d => d.why === 'time' && f(d)).length;
 const BETS = [
-  [{ id: 'p1', who: 'Feri from the tyre shop', fit: { engine: 'e0', rear: 'r0', diff: 'd0' }, t: 'Hold a slide for 4 seconds in the car as you found it', of: r => Math.max(...r.D.map(d => d.long)), n: 4, u: 's', pay: 500 }, { id: 'p2', who: 'The night guard', fit: { rear: 'r1' }, t: 'Bring 8 cars home on bald tyres, each with 20 points or more', of: r => home(r, d => d.pts >= 20), n: 8, pay: 700 }],
+  [{ id: 'p1', who: 'Feri from the tyre shop', fit: { engine: 'e0', rear: 'r0', diff: 'd0' }, t: 'Hold a slide for 4 seconds in the car as you found it', of: r => Math.max(...r.D.map(d => d.long)), n: 4, u: 's', pay: 500 }, { id: 'p2', who: 'The night guard', fit: { rear: 'r1' }, t: 'Bring 8 cars home on bald tyres, each with 60 points or more', of: r => home(r, d => d.pts >= 60), n: 8, pay: 700 }],
   [{ id: 'e1', who: 'A forklift driver', fit: { diff: 'd0' }, t: 'Link 3 corners with an open diff', of: r => corners(r), n: 3, pay: 6000 }, { id: 'e2', who: 'Feri from the tyre shop', fit: { rear: 'r1', diff: 'd1' }, t: 'Bank 100 points on bald tyres with a welded diff', of: bb, n: 100, pay: 7000 }],
   [{ id: 'h1', who: 'Two hikers', fit: { steer: 's0' }, t: 'Link 6 corners with the standard steering', of: r => corners(r), n: 6, pay: 18000 }, { id: 'h2', who: 'The man from the lookout', fit: { engine: 'e0' }, t: 'Bank 150 points up here with the 1.3 as you found it', of: bb, n: 150, pay: 26000 }],
   [{ id: 'd1', who: 'A crane operator', fit: { brake: 'b1' }, t: 'Slide at 90 km/h with short gears', of: r => r.fast * 3.6, n: 90, u: ' km/h', pay: 60000 }, { id: 'd2', who: 'The harbour master', fit: { rear: 'r1' }, t: 'Bank 500 points on bald tyres', of: bb, n: 500, pay: 75000 }],
@@ -157,7 +159,8 @@ class Game {
   adapting(p) { const o = this.adapt; if (!o || o.end || o.c !== this.course) return null; o.v.push(p); const m = o.v.slice(-3).reduce((a, b) => a + b, 0) / Math.min(3, o.v.length); o.q = m / o.base; if (o.v.length >= 4 && o.q >= 1.03 || o.v.length >= 2 && o.q >= 1.6) o.end = 'got'; else if (o.v.length >= 16) o.end = o.q > .85 ? 'same' : 'worse'; return o; }
   bet(k) { return BETS[k === undefined ? this.course : k]; }
   /* bets here that could be won with what's in the garage right now */
-  openBets() { return this.course === 0 && this.run < 8 ? [] : this.bet().filter(b => !this.bets[b.id] && Object.values(b.fit).every(p => this.own[p])); }
+  get betsOn() { return this.course > 0 || this.top > 0 || this.run > 8; }
+  openBets() { return !this.betsOn ? [] : this.bet().filter(b => !this.bets[b.id] && Object.values(b.fit).every(p => this.own[p])); }
   suits(b) { for (const s in b.fit) if (this.fit[s] !== b.fit[s]) return false; return true; }
   /* one on one. they turn up once every goal on a course is done, and after losing you need three runs before they'll do it again */
   met(k) { const g = this.goals[k]; return !!g && GOALS[k].every(q => g[q.id]); }
@@ -166,8 +169,8 @@ class Game {
   duelEnd(k, won) { const d = this.duels[k] || (this.duels[k] = { w: 0, l: 0 }), q = RIVALS[k], r = { k, won, pay: 0, first: false }; if (won) { d.w++; if (d.w === 1) { r.first = true; r.pay = q.pay; this.money += q.pay; this.total += q.pay; const v = rival(k); this.notes.push({ key: 'rival' + k, c: k, fit: v.fit, p: 0, w: [{ w: v.w, seat: 0 }], r: this.run }); if (this.notes.length > 9) this.notes.shift(); if (k === COURSES.length - 1 && !this.end) { this.end = true; r.finale = true; } } } else { d.l++; d.at = this.run; } return r; }
   /* a bet wants a certain car. its parts go on for now, and your own are remembered */
   swaps(b) { return Object.values(b.fit).filter(p => this.fit[PART[p].slot] !== p); }
-  tryBet(b) { if (!Object.values(b.fit).every(p => this.own[p])) return false; if (this.trial) this.undoBet(); this.remember(); this.trial = { id: b.id, fit: Object.assign({}, this.fit), adj: Object.assign({}, this.adj) }; for (const s in b.fit) this.fit[s] = b.fit[s]; this.adapt = null; this.marks.push({ r: this.run, id: Object.values(b.fit)[0] }); this.stale(); return true; }
-  undoBet() { const t = this.trial; if (!t) return false; this.remember(); for (const s in t.fit) if (this.own[t.fit[s]]) this.fit[s] = t.fit[s]; Object.assign(this.adj, t.adj); this.trial = null; this.adapt = null; this.marks.push({ r: this.run, id: this.fit.rear }); this.stale(); return true; }
+  tryBet(b) { if (!Object.values(b.fit).every(p => this.own[p])) return false; if (this.trial) this.undoBet(); this.remember(); this.trial = { id: b.id, fit: Object.assign({}, this.fit), adj: Object.assign({}, this.adj), w: this.crew.map(c => S.enc(c.w)) }; for (const s in b.fit) this.fit[s] = b.fit[s]; this.adapt = null; this.marks.push({ r: this.run, id: Object.values(b.fit)[0] }); this.stale(); return true; }
+  undoBet() { const t = this.trial; if (!t) return false; this.remember(); for (const s in t.fit) if (this.own[t.fit[s]]) this.fit[s] = t.fit[s]; Object.assign(this.adj, t.adj); (t.w || []).forEach((w, i) => { const c = this.crew[i]; if (c) { c.w = S.dec(w); c.id = ++this.nid; } }); this.trial = null; this.adapt = null; this.marks.push({ r: this.run, id: this.fit.rear }); this.stale(); return true; }
   tune(id, v) { this.adj[id] = v; this.stale(); }
   stale() { for (const c of this.crew) c.a = 0; } // old scores say nothing about a new car
   setPraise(p) { this.praise = Object.assign({}, p); this.stale(); }
@@ -178,16 +181,16 @@ class Game {
   /* the run is over. D: one Driver per crew member, P: what practice came up with (or null). who drives what next? */
   endRun(D, P, fast) {
     this.run++; if (this.wild) this.wild--; const r = { D, fast: fast || 0, pts: 0, news: [], got: [] }; for (const d of D) r.pts += d.pts; r.tyres = this.rubber(D, r.pts); this.money = Math.max(0, this.money - r.tyres); this.eaten += r.tyres;
-    this.crew.forEach((c, i) => { const d = D[i], v = d.praise(this.praise); c.s = c.a ? c.s * .5 + v * .5 : v; c.a++; c.runs++; c.last = d.pts; if (d.pts > c.best) c.best = d.pts; const e = (k, x) => c.st[k] += (x - c.st[k]) * .15; e('hb', d.hb / Math.max(1, d.t)); e('dr', d.dt / Math.max(1, d.t)); e('kmh', d.best / Math.max(1, d.t) * 3.6); e('out', d.why === 'time' ? 0 : 1); e('pts', d.pts); this.stat.links += d.links; this.stat.best = Math.max(this.stat.best, d.top); this.stat.bank = Math.max(this.stat.bank, d.bigBank); if (d.why === 'wall') this.stat.crashes++; this.stat.slide += d.dt; });
+    this.crew.forEach((c, i) => { const d = D[i], v = d.praise(this.praise); c.s = c.a ? c.s * .5 + v * .5 : v; c.a++; c.runs++; c.last = d.pts; if (d.pts > c.best) c.best = d.pts; const e = (k, x) => c.st[k] += (x - c.st[k]) * (k === 'pts' ? .34 : .15); e('hb', d.hb / Math.max(1, d.t)); e('dr', d.dt / Math.max(1, d.t)); e('kmh', d.best / Math.max(1, d.t) * 3.6); e('out', d.why === 'time' ? 0 : 1); e('pts', d.pts); this.stat.links += d.links; this.stat.best = Math.max(this.stat.best, d.top); this.stat.bank = Math.max(this.stat.bank, d.bigBank); if (d.why === 'wall') this.stat.crashes++; this.stat.slide += d.dt; });
     this.hist.push({ p: Math.round(r.pts / D.length * 10) / 10, c: this.course, d: Math.round(D.reduce((a, d) => a + d.dt / Math.max(1, d.t), 0) / D.length * 100) }); if (this.hist.length > 400) this.hist.shift();
     // goals
     const G = GOALS[this.course], g = this.goals[this.course] || (this.goals[this.course] = {}); for (const q of G) { const v = q.of(r) || 0, n = this.need(q); g[q.id + '_b'] = Math.max(g[q.id + '_b'] || 0, v); if (!g[q.id] && v >= n) { g[q.id] = 1; r.got.push(q); } } if (this.course === this.top && G.every(q => g[q.id])) { if (this.top < COURSES.length - 1) { this.top++; r.open = this.top; if (this.top === 6) { this.done = true; r.half = true; } } }
     if (r.got.length && G.every(q => g[q.id])) r.rival = this.course;
-    r.won = []; for (const b of this.bet()) if (!this.bets[b.id] && this.suits(b) && (b.of(r) || 0) >= b.n) { this.bets[b.id] = this.run; this.money += b.pay; this.total += b.pay; r.won.push(b); if (this.trial && this.trial.id === b.id) r.back = this.undoBet(); }
+    r.won = []; if (this.betsOn) for (const b of this.bet()) if (!this.bets[b.id] && this.suits(b) && (b.of(r) || 0) >= b.n) { this.bets[b.id] = this.run; this.money += b.pay; this.total += b.pay; r.won.push(b); if (this.trial && this.trial.id === b.id) r.back = true; }
     r.adapt = this.adapting(r.pts / D.length);
     // brains: practice results and the run you saw count together
     let N; if (P) { for (const p of P) { const c = p.id && this.crew.find(c => c.id === p.id); if (c) p.s = p.s * .6 + c.s * .4; } N = P.sort((a, b) => b.s - a.s); this.hidden += this.gens; } else { N = this.crew.map(c => ({ w: c.w, s: c.s, a: c.a, seat: c.seat, id: c.id })).sort((a, b) => b.s - a.s); N = S.breed(N, this.crew.length, this.senses(), this.R, this.wild ? 1.8 : 1); }
-    this.seatAll(N, r.news);
+    this.seatAll(N, r.news); if (r.back) this.undoBet();
     return r;
   }
   seatAll(N, news) {
@@ -199,8 +202,8 @@ class Game {
   idle(sec) { const k = Math.min(1, sec / 14400); return { money: this.rate * 90 * k, rounds: Math.round(this.gens * 4 * k), full: k === 1 }; }
   /* practice that happened while nobody was watching */
   absorb(P, n) { const news = []; P.sort((a, b) => b.s - a.s); this.seatAll(P, news); this.hidden += n; return news; }
-  /* nobody gets stuck for good: after 32 runs on a course what's left there slowly gets easier, down to 70% */
-  get ease() { let n = 0; for (let i = this.hist.length - 1; i >= 0; i--) if (this.hist[i].c === this.course) n++; return Math.max(.7, 1 - .012 * Math.max(0, n - 32)); }
+  /* nobody gets stuck for good: after a while on a course what's left there slowly gets easier, down to 70% */
+  get ease() { let n = 0; for (let i = this.hist.length - 1; i >= 0; i--) if (this.hist[i].c === this.course) n++; return Math.max(.7, 1 - .02 * Math.max(0, n - (this.course ? 22 : 12))); }
   need(q) { if (q.half) return Math.ceil(this.crew.length / 2 * this.ease); const v = q.n * this.ease; return q.u === 's' ? Math.round(v * 10) / 10 : q.n >= 100 ? Math.ceil(v / 10) * 10 : Math.ceil(v); }
   text(q, k) { const d = this.goals[k] && this.goals[k][q.id]; if (k !== this.course || d) return q.t; const n = this.need(q); return q.half ? q.t.replace('half the crew', n + ' drivers') : n === q.n ? q.t : q.t.replace(/\d[\d ]*(?=\s)/, String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')); }
   pack() { const B = S.enc; const { rub, eaten, names, seed, money, total, course, top, run, time, lv, own, fit, adj, praise, goals, hist, marks, hidden, wild, log, done, nid, rate, stat, builds, bets, adapt, rec, duels, end, trial } = this; return { v: 1, rub, eaten, names, seed, money, total, course, top, run, time, lv, own, fit, adj, praise, goals, hist, marks, hidden, wild, log, done, nid, rate, stat, builds, bets, adapt, rec, duels, end, trial, notes: this.notes.map(n => Object.assign({}, n, { w: n.w.map(q => ({ w: B(q.w), seat: q.seat })) })), first: { w: B(this.first.w), seat: this.first.seat }, crew: this.crew.map(c => Object.assign({}, c, { w: B(c.w) })) }; }
@@ -219,6 +222,7 @@ function why(K0, K1, a, b, slot, T, kmh) {
   if ((slot === 'rear' || slot === 'front') && surf) { const q = S.SURF[surf], e = slot === 'rear' ? 'R' : 'F', g = K => K['mu' + e] * q.g * (K[q.key + e] || 1), u = g(K1), v = g(K0), n = { ice: 'the ice', gravel: 'gravel', stone: 'cobbles' }[surf]; return `On ${n} these hold ${Math.round(u * 100)} kg for every 100 kg that presses on them${Math.abs(u - v) < .01 ? '' : `, before it was ${Math.round(v * 100)}`}. On a good dry road it would be ${Math.round(K1['mu' + e] * 100)}.`; }
   const p = b.push, kg = v => Math.round(v / 10) * 10, U = Math.round(p.upto / 5) * 5, U0 = Math.round(a.push.upto / 5) * 5, open = K1.diff < .3;
   if (slot === 'rear' || slot === 'engine' || slot === 'diff') {
+    if (slot === 'diff' && U < 30 && U < U0 - 15) return `Both wheels have to let go together now, and this engine is too weak for that above ${U} km/h. A slide still starts if they throw the car in, but it wants more power.`;
     const T = U >= 250 ? 'This engine can spin these tyres at any speed.' : `This engine can spin these tyres up to ${U} km/h${U === U0 ? '' : `, before it was ${U0 >= 250 ? 'any speed' : U0}`}.`;
     if (b.start < .5) return `${T} ${open ? 'And with an open diff only the light wheel spins. The heavy one keeps gripping and holds the car straight.' : 'That isn’t enough for the throttle to start a slide.'}`;
     if (slot === 'diff' && a.push.need < p.need) return `${K1.diff > .85 ? 'Both wheels are locked together, so they let go together and a slide keeps going. In tight, slow corners the car would rather go straight on.' : 'Both wheels share the work, and the car still turns in.'}`;
@@ -237,7 +241,7 @@ function why(K0, K1, a, b, slot, T, kmh) {
   return '';
 }
 /* who are they? only from what they really do */
-function trait(c, crew) { const m = k => crew.reduce((a, x) => a + (x.st[k] || 0), 0) / crew.length, s = c.st; if (c.runs < 6) return 'Still finding the pedals'; const L = [[(s.out - m('out')) * 2.2, 'Finds every wall'], [(m('out') - s.out) * 2, 'Always brings the car home'], [(s.dr - m('dr')) * 3.5, 'Would rather go sideways'], [(m('dr') - s.dr) * 3, 'Prefers driving straight'], [(s.hb - m('hb')) * 3.5, 'Lives on the handbrake'], [(s.kmh - m('kmh')) / 14, 'Always in a hurry'], [(m('kmh') - s.kmh) / 14, 'Takes it slowly'], [(s.pts - m('pts')) / (m('pts') + 20) * 1.1, 'The judges’ favourite']].sort((a, b) => b[0] - a[0])[0]; return L[0] > .22 ? L[1] : 'Steady hands'; }
-const Rules = { RIVALS, rival, carOf, sensesOf, BETS, SLOTS, PARTS, PART, SKILLS, SKILL, GOALS, NAMES, COLORS, PRAC, CREW, FAR, NHS, Game, pad, push, why, trait, COURSES };
+function trait(c, crew) { const m = k => crew.reduce((a, x) => a + (x.st[k] || 0), 0) / crew.length, s = c.st; if (c.runs < 6) return 'Still finding the pedals'; const L = [[s.out > .3 ? (s.out - m('out')) * 2.2 : 0, 'Finds every wall'], [s.out < .25 ? (m('out') - s.out) * 2 : 0, 'Always brings the car home'], [(s.dr - m('dr')) * 3.5, 'Would rather go sideways'], [(m('dr') - s.dr) * 3, 'Prefers driving straight'], [(s.hb - m('hb')) * 3.5, 'Lives on the handbrake'], [(s.kmh - m('kmh')) / 14, 'Always in a hurry'], [(m('kmh') - s.kmh) / 14, 'Takes it slowly'], [(s.pts - m('pts')) / (m('pts') + 20) * 1.1, 'The judges’ favourite']].sort((a, b) => b[0] - a[0])[0]; return L[0] > .22 ? L[1] : 'Steady hands'; }
+const Rules = { label, RIVALS, rival, carOf, sensesOf, BETS, SLOTS, PARTS, PART, SKILLS, SKILL, GOALS, NAMES, COLORS, PRAC, CREW, FAR, NHS, Game, pad, push, why, trait, COURSES };
 if (typeof module !== 'undefined' && module.exports) module.exports = Rules; else root.Rules = Rules;
 })(typeof self !== 'undefined' ? self : this);

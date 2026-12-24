@@ -51,7 +51,7 @@ function duelRun(why) {
   const D = [a, b]; run = { D, duel, rec: D.map(() => new Float32Array((G.secs + 1) * 20 * RF)), show: null, t: 0, fast: 0, over: 0, k0, pts: 0, hold: why === 'new' ? 2.2 : 1.4, learn: { n: 0, xy: 0, xx: 0, yy: 0, thr: 0, brk: 0, near: 0, hb: 0, starts: 0 } }; if (cam.lead > 1) cam.lead = 0; ui.run(why); ui.round(duel);
 }
 function roundOver() {
-  for (const d of run.D) if (!d.out) d.stop('time'); const [a, b] = run.D, w = a.pts >= b.pts, W = w ? a : b; w ? duel.me++ : duel.him++; run.done = true; run.pause = run.over + 1.9; duel.last = [a.pts, b.pts, w]; duel.show = W.show && opt.replay ? W.show : null; duel.shown = duel.carded = false; paint && paint.wearMarks(.965); sound[w ? 'fanfare' : 'no'](false); hype = 1; if (folk.length) { sound.cheer(w ? 1 : .55); for (let i = 0; i < 6; i++) flashes(1 + Math.random() * T.zones.length | 0, 4); }
+  for (const d of run.D) if (!d.out) d.stop('time'); const [a, b] = run.D, tie = Math.round(a.pts) === Math.round(b.pts), w = tie ? a.best >= b.best : a.pts > b.pts, W = w ? a : b; w ? duel.me++ : duel.him++; run.done = true; run.pause = run.over + 1.9; duel.last = [a.pts, b.pts, w, tie]; duel.show = W.show && opt.replay ? W.show : null; duel.shown = duel.carded = false; paint && paint.wearMarks(.965); sound[w ? 'fanfare' : 'no'](false); hype = 1; if (folk.length) { sound.cheer(w ? 1 : .55); for (let i = 0; i < 6; i++) flashes(1 + Math.random() * T.zones.length | 0, 4); }
   if (duel.me > 1 || duel.him > 1) { duel.over = true; duel.res = G.duelEnd(duel.k, duel.me > 1); if (duel.res.won) dress(); ui.round(duel); save(true); } else { ui.round(duel); duel.n++; }
 }
 /* what comes after a run: in a duel first the winning slide once more, then the result */
@@ -221,7 +221,7 @@ function away(sec) {
 
 /* ---- go ----------------------------------------------------------------------------------------------------------------- */
 function setMenu(v) { if (v === menu) return; menu = v; if (rep) { rep = null; ui.replay(null); } document.body.classList.toggle('on', !v); if (v) { ui.panel(null); save(true); } else { started = true; cam.set = false; newRun('new'); sound.go(); } }
-function goTo(k, f) { fadeTo = 0; onDark = () => { if (rep) { rep = null; ui.replay(null); } if (!G.visit(k)) return; openCourse(); dress(); newRun('new'); ui.arrive(); f && f(); save(true); }; }
+function goTo(k, f) { if (duel) return; fadeTo = 0; onDark = () => { if (rep) { rep = null; ui.replay(null); } if (!G.visit(k)) return; openCourse(); dress(); newRun('new'); ui.arrive(); f && f(); save(true); }; }
 async function start(hot) {
   try { const F = document.fonts, w = ['800 60px', '700 60px', '600 60px', 'italic 800 60px'].map(q => F.load(q + ' "Barlow Condensed"', 'Körút Ő')); await Promise.race([Promise.all(w), new Promise(r => setTimeout(r, 1500))]); } catch (e) {} // the shop signs are painted with this font
   let d = hot && hot.v ? hot : null; try { const l = JSON.parse(localStorage.getItem(KEY)); if (l && (!d || l.time > d.time)) d = l; } catch (e) {}
