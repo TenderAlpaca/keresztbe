@@ -103,7 +103,7 @@ S.Driver = class {
     const a = T.C[k0]; this.w = w; this.K = K; this.T = T; this.B = B; this.c = S.newCar(a[0] - T.ty[k0] * (lane || 0), a[1] + T.tx[k0] * (lane || 0), T.hd[k0], v0 || 9);
     this.ia = new Float32Array(NA); this.is = new Float32Array(NS); this.is[0] = 1; this.steer = this.thr = this.hand = 0; this.ma = this.ms = 0; this.ray = new Float32Array(7);
     this.ci = k0; this.laps = 0; this.p0 = k0; this.p = 0; this.best = 0; this.n = 0; this.t = 0; this.out = 0; this.why = ''; this.stall = 0;
-    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0;
+    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0;
   }
   look() {
     const { c, T, B, ray, ia, is } = this, sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, o = c.h + (B.eyes ? be * .8 : 0), far = B.far;
@@ -127,19 +127,23 @@ S.Driver = class {
     const pr = (this.p + clamp(((c.x - C[i][0]) * T.tx[i] + (c.y - C[i][1]) * T.ty[i]) / T.u, -.5, .5)) * T.u, gain = pr > this.best ? pr - this.best : 0; if (gain) this.best = pr; this.stall = gain > .02 ? 0 : this.stall + dt; this.laps = this.p / N;
     const sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, ab = Math.abs(be); this.be = be; this.sp = sp; const dr = ab > .21 && ab < 1.36 && sp > 5; this.dr = dr;
     this.fast += gain * sp / 14; if (ab > .15 && sp > 4) this.ang += dt * Math.min(1, Math.sin(Math.min(ab, 1.57)));
+    // swinging across once takes you from one corner into the next. doing it again without a new corner is zigzagging: half the slide
+    // and the whole multiplier are gone, and nothing counts until the next corner
+    const zn = T.zone[i], sd = sp > 5 && ab < 1.5 ? be > .17 ? 1 : be < -.17 ? -1 : 0 : 0; if (zn && zn !== this.oz) { this.oz = zn; this.turns = 0; this.zig = false; }
+    if (sd && sd !== this.side) { if (this.side && !(zn && sd === -T.zones[zn - 1].s) /* catching it back into the corner is a save */ && ++this.turns > 1) { const l = this.pend / 2; this.pend = l; this.chain = 0; this.zigs++; this.zigLost += l; this.zig = true; this.ev && this.ev('zig', this, l); } this.side = sd; }
     if (dr) {
       this.dt += dt; this.cur += dt; if (this.cur > this.long) this.long = this.cur; this.calm = 0; const z = T.zone[i];
       if (z && z === this.zc) this.zt += dt; else { this.zc = z; this.zt = 0; }
       // a link is a new corner, further along the course, held for a moment. wiggling on the straight earns none
-      if (z && this.zt > .3 && z !== this.lz || z && T.zones.length === 1 && this.zt > .3 && this.p - this.lp > N * .6) { if (this.lz) { this.chain++; this.links++; if (this.chain > this.top) this.top = this.chain; this.ev && this.ev('link', this); } this.lz = z; this.lp = this.p; }
-      const q = gain * Math.sin(ab) * (sp / 9); this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
+      if (z && this.zt > .3 && z !== this.lz || z && T.zones.length === 1 && this.zt > .3 && this.p - this.lp > N * .6) { if (this.lz) { this.chain++; this.links++; this.lk += this.chain; if (this.chain > this.top) this.top = this.chain; this.ev && this.ev('link', this); } this.lz = z; this.lp = this.p; }
+      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9); this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
     } else { this.cur = 0; this.zt = 0; if ((this.calm += dt) > .6 && (this.pend || this.lz)) this.bank(); }
     const s = T.sd(c.x, c.y); if (s < .85) { this.stop('wall'); return true; } if (this.stall > 3) { this.stop('stall'); return true; } if (ab > 1.9 && sp > 2) this.spun = 1; return false;
   }
   bank() { if (this.pend > .5) { this.pts += this.pend; if (this.pend > this.bigBank) this.bigBank = this.pend; this.ev && this.ev('bank', this, this.pend); } this.pend = 0; this.chain = 0; this.lz = 0; }
   stop(why) { this.out = 1; this.why = why; if (why === 'time') { if (this.pend) this.bank(); return; } this.lost = this.pend; this.ev && this.ev('out', this, this.pend); this.pend = 0; }
   /* what the coach praises. P: line, angle, speed, points, safe, each 0..3. it is taken literally */
-  praise(P) { const v = LINE[P.line | 0] * this.best + P.angle * this.ang * 7 + P.speed * this.fast * .3 + P.points * ((this.pts + this.lost * (P.safe ? 0 : 1)) * .8 + 26 * (1 - Math.exp(-this.raw / 26))); return this.out && this.why !== 'time' ? v * (1 - .22 * P.safe) : v; }
+  praise(P) { const v = LINE[P.line | 0] * this.best + P.angle * this.ang * 7 + P.speed * this.fast * .3 + P.points * ((this.pts + this.lost * (P.safe ? 0 : 1)) * .8 + 26 * (1 - Math.exp(-this.raw / 26)) + 7 * Math.min(40, this.lk) /* linking is what they're here for, so a try that works counts even when it's still worth little, and a longer chain counts more */); return this.out && this.why !== 'time' ? v * (1 - .22 * P.safe) : v; }
 };
 S.LEARN = { line: 3, angle: 0, speed: 0, points: 0, safe: 1 }; S.SLIDE = { line: 1, angle: 0, speed: 0, points: 3, safe: 3 };
 S.run = function (w, K, T, B, secs, k0, v0) { const d = new S.Driver(w, K, T, B, k0, 0, v0), n = secs / DT; for (let i = 0; i < n; i++) if (!d.tick()) break; if (!d.out) d.stop('time'); return d; };
