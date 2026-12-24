@@ -216,7 +216,7 @@ async function useCloud() {
   try { const c = window.claude; if (!c || !c.use) return; const [db, user] = await Promise.all([c.use('db'), c.use('user')]); if (!db || !user) return; const id = await user.id(); if (!id) return; const ref = db.doc('data/users/' + id + '/keresztbe'), s = await ref.get(); cloud = { ref, busy: false }; if (s.exists) { const v = s.data(); if (v.at > (G.at || 0) + 5000 && v.time > 60 && (menu || v.time > G.time)) { load(JSON.parse(v.json)); openCourse(); dress(); newRun(''); ui.rebuild(); if (G.at) away((Date.now() - G.at) / 1000); } } } catch (e) {}
 }
 function away(sec) {
-  if (duel) return;  if (sec < 600 || !G.rate || G.run < 4) return; const w = G.idle(sec), m = w.money; G.money += m; G.total += m; const n = worker ? w.rounds : 0; ui.away(sec, m, n); if (n) { pend = null; ready = null; awayJob = { id: ++jobId, n, course: G.course }; worker.postMessage({ k: 'practice', id: awayJob.id, job: Object.assign(G.job(), { gens: n }), keep: 24, tell: true }); } else ui.awayDone(0);
+  if (duel) return;  if (sec < 600 || !G.rate || G.run < 4) return; const w = G.idle(sec), m = w.money; G.money += m; G.total += m; const n = worker ? w.rounds : 0; ui.away(sec, m, n, w.full); if (n) { pend = null; ready = null; awayJob = { id: ++jobId, n, course: G.course }; worker.postMessage({ k: 'practice', id: awayJob.id, job: Object.assign(G.job(), { gens: n }), keep: 24, tell: true }); } else ui.awayDone(0);
 }
 
 /* ---- go ----------------------------------------------------------------------------------------------------------------- */
