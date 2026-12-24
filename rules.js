@@ -195,6 +195,8 @@ class Game {
     const n = this.crew.length, top = N.slice(0, n), free = top.slice(), left = [], give = (c, b) => { free.splice(free.indexOf(b), 1); if (b.seat !== c.seat) { c.from = b.seat; news.push([c.seat, b.seat]); } if (!b.id || b.id !== c.id) { c.w = b.w; c.id = ++this.nid; } c.s = b.s; c.a = b.a; };
     for (const c of this.crew) { const b = free.find(b => b.seat === c.seat); if (b) give(c, b); else left.push(c); } for (const c of left) give(c, free[0]);
   }
+  /* what being away is worth: a head start, never a shortcut. it levels off after a few hours at about a minute and a half of money and four runs of practice */
+  idle(sec) { const k = 1 - Math.exp(-Math.min(sec, 28800) / 7200); return { money: this.rate * 90 * k, rounds: Math.round(this.gens * 4 * k) }; }
   /* practice that happened while nobody was watching */
   absorb(P, n) { const news = []; P.sort((a, b) => b.s - a.s); this.seatAll(P, news); this.hidden += n; return news; }
   /* nobody gets stuck for good: after 32 runs on a course what's left there slowly gets easier, down to 70% */
