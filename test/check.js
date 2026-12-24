@@ -7,3 +7,5 @@ const g = new R.Game(7), T = S.track(g.def), score = P => { const e = S.exam(P, 
 const P = S.practice(Object.assign(g.job(), { gens: 12 })).P; assert(score(P) > before, 'practice makes them better'); g.absorb(P, 12);
 const h = R.Game.unpack(JSON.parse(JSON.stringify(g.pack()))); assert.strictEqual(h.crew.length, g.crew.length); assert(h.crew.every((c, i) => c.w.every((w, j) => Math.abs(w - g.crew[i].w[j]) < 2e-4)), 'a save keeps the brains');
 console.log('All good: ' + R.COURSES.length + ' courses, ' + R.RIVALS.length + ' rivals, laps ' + before.toFixed(2) + ' -> ' + score(P).toFixed(2));
+// a bet borrows your car and gives it back
+{ const h = new R.Game(5), b = R.BETS[0][0]; for (const p of ['r1', 'e1', 'd1']) { h.own[p] = 1; h.fit[R.PART[p].slot] = p; } const mine = JSON.stringify(h.fit); h.tryBet(b); assert(h.suits(b)); h.undoBet(); assert.strictEqual(JSON.stringify(h.fit), mine, 'your own parts come back after a bet'); }
