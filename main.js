@@ -5,7 +5,7 @@ const S = window.Sim, L = window.Rules, A = window.Scene, $ = id => document.get
 let G, T, K, B, run = null, paint, ui, sound = new window.Sound(), worker = null, lab = null, jobId = 0, pend = null, ready = null, labJobs = new Map(), labId = 0, awayJob = null;
 let cw = 1, ch = 1, last = 0, acc = 0, time = 0, running = true, menu = true, started = false, fpsAvg = 16, fpsN = 0, fade = 0, fadeTo = 1, onDark = null, first = null;
 const opt = { mus: .7, sfx: .8, pic: 'auto', tag: true, ghosts: true, sense: true, replay: true, view: 'one', cam: 'above', speed: 1 }, tracks = {}, scenes = {}, COL = L.COLORS.map(A.hex);
-const cam = { x: 0, y: 0, d: 90, uz: 1, fz: 80, free: false, tx: 0, ty: 0, lead: 0, top: 0, bot: 0, right: 0, tilt: .95, set: false };
+const cam = { x: 0, y: 0, d: 90, uz: 1, fz: 80, free: false, tx: 0, ty: 0, lead: 0, top: 0, bot: 0, right: 0, tilt: .95, set: false, home: null, stay: null, rush: 0 };
 const rate = { a: 0, t: 0 };
 
 /* ---- workers: built from the code already on the page, so nothing else has to load ------------ */
@@ -32,14 +32,19 @@ function lookOf(f, mine) { const n = s => +f[s].slice(1), C = L.PART[f.car].k; r
 function dress() { // what you bolt on is what you see
   if (paint) paint.setCar(A.buildCar(lookOf(G.fit, true)));
 }
+/* the one you follow is out: watch the crash for a moment, then go to the nearest car still driving. the next run starts with your own pick again */
+let outT = 0; function hop(dt) {
+  const d = run.D[cam.lead]; if (!d || !d.out || d.why === 'time' || run.over || rep || menu || cam.free || opt.view !== 'one' || cam.stay === d) { outT = 0; return; } if ((outT += dt) < 1.2) return; outT = 0;
+  let b = null, q = 1e9; for (const e of run.D) if (!e.out) { const l = Math.hypot(e.c.x - d.c.x, e.c.y - d.c.y); if (l < q) { q = l; b = e; } } if (!b) return; if (cam.home === null) cam.home = cam.lead; cam.lead = b.k; cam.rush = 1.1; if (cam.low || q > 90) { cam.set = false; post = null; } ui.watching();
+}
 function newRun(why) {
-  if (duel && duel.over) endDuel(); if (duel) return duelRun(why);
+  if (duel && duel.over) endDuel(); if (cam.home !== null) { cam.lead = cam.home; cam.home = null; if (cam.low) cam.set = false; } cam.stay = null; outT = 0; if (duel) return duelRun(why);
   K = S.fit(G.car(), T); B = G.senses(); const N = T.N, k0 = G.course === 0 && G.run < 3 ? 2 : Math.random() * N | 0, D = G.crew.map((c, i) => mkDriver(c.w, k0, i)); sparks.length = 0; rep = null; run = { D, rec: D.map(() => new Float32Array((G.secs + 1) * 20 * RF)), show: null, t: 0, fast: 0, over: 0, k0, pts: 0, hold: why === 'new' ? 1.1 : .5, learn: { n: 0, xy: 0, xx: 0, yy: 0, thr: 0, brk: 0, near: 0, hb: 0, starts: 0 } };
   if (first) { const d = mkDriver(G.first.w, k0, 99); d.old = true; d.k = D.length; run.rec.push(new Float32Array((G.secs + 1) * 20 * RF)); D.push(d); } if (cam.lead >= D.length) cam.lead = 0; practice(); ui && ui.run(why);
 }
 /* ---- one on one: your best against theirs, best of three ---------------------------------------------- */
 let duel = null;
-function startDuel(seat) { const k = G.course, v = L.rival(k); if (!v.w) return; if (rep) { rep = null; ui.replay(null); } duel = { k, v, seat, n: 1, me: 0, him: 0, was: cam.lead, col: A.hex(v.q.col), k0: Math.random() * T.N | 0 }; first = null; paint.setRival(A.buildCar(lookOf(v.fit))); cam.lead = 0; opt.view = 'one'; cam.free = false; cam.set = false; pend = null; ready = null; document.body.classList.add('dueling'); newRun('new'); ui.duel(duel); sound.fanfare(false); }
+function startDuel(seat) { const k = G.course, v = L.rival(k); if (!v.w) return; if (rep) { rep = null; ui.replay(null); } duel = { k, v, seat, n: 1, me: 0, him: 0, was: cam.home === null ? cam.lead : cam.home, col: A.hex(v.q.col), k0: Math.random() * T.N | 0 }; first = null; paint.setRival(A.buildCar(lookOf(v.fit))); cam.lead = 0; cam.home = null; opt.view = 'one'; cam.free = false; cam.set = false; pend = null; ready = null; document.body.classList.add('dueling'); newRun('new'); ui.duel(duel); sound.fanfare(false); }
 function duelRun(why) {
   K = S.fit(G.car(), T); B = G.senses(); const N = T.N, k0 = (duel.k0 + (duel.n - 1) * (N / 3 | 0)) % N, gap = Math.round(11 / T.u), K2 = S.fit(duel.v.car, T); sparks.length = 0; rep = null;
   const a = mkDriver(G.crew[duel.seat].w, (k0 + (duel.n === 2 ? gap : 0)) % N, duel.seat), b = mkDriver(duel.v.w, (k0 + (duel.n === 2 ? 0 : gap)) % N, 0, K2, duel.v.B); a.k = 0; b.k = 1; b.riv = true; if (duel.n === 3) { /* the decider starts side by side */ for (const [d, s] of [[a, -1], [b, 1]]) { const q = T.C[k0], o = s * Math.min(2.2, q[2] / 2.6); d.ci = d.p0 = k0; d.c.x = d.px = q[0] - T.ty[k0] * o; d.c.y = d.py = q[1] + T.tx[k0] * o; d.c.h = d.ph = T.hd[k0]; } }
@@ -51,7 +56,7 @@ function roundOver() {
 }
 /* what comes after a run: in a duel first the winning slide once more, then the result */
 function next() { if (duel && run.done) { if (duel.show && !duel.shown) { duel.shown = true; replay(duel.show, `${duel.over ? 'The slide that won it' : 'That round goes to'}`); if (rep) return; } if (duel.over && !duel.carded) { duel.carded = true; ui.duelOver(duel.res, duel); return; } } newRun(''); }
-function endDuel() { if (!duel) return; cam.lead = duel.was; duel = null; cam.set = false; paint.setRival(null); document.body.classList.remove('dueling'); ui.duel(null); }
+function endDuel() { if (!duel) return; cam.lead = duel.was; cam.home = null; duel = null; cam.set = false; paint.setRival(null); document.body.classList.remove('dueling'); ui.duel(null); }
 function mkDriver(w, k0, i, K9, B9) { const T0 = T, n0 = G.crew.length, slot = duel || i >= n0 ? 0 : (i + G.run * 3) % n0, row = Math.min(Math.round(8.5 / T0.u), T0.N / n0 | 0 || 1), lane = (slot % 2 ? 1 : -1) * Math.min(2.3, T0.C[k0][2] / 3), k = (k0 - (slot >> 1) * row + T0.N * 4) % T0.N, d = new S.Driver(w, K9 || K, T, B9 || B, k, lane, 9); d.i = i; d.k = i; d.px = d.c.x; d.py = d.c.y; d.ph = d.c.h; d.roll = d.pitch = 0; d.wf = d.wr = 0; d.rpm = 1500; d.gear = 1; d.vis = 1; d.ev = onEvent; d.skL = d.skR = null; d.em = 0; d.smk = 0; d.s0 = -1; return d; }
 function restart(why) { if (!T || menu) return; if (rep) ui.replay(null); newRun(why); }
 function onEvent(k, d, v) {
@@ -86,7 +91,7 @@ function step() { // 1/160 s
 function update(dt, fast = 1) {
   time += dt; if (!menu) { G.time += dt; rate.t += dt; if (rate.t > 30) { const v = rate.a / rate.t; G.rate = G.rate ? G.rate * .6 + v * .4 : v; rate.a = rate.t = 0; } }
   if (!run) return; if (run.hold > 0) { if (!ui.holding()) run.hold -= dt; acc = 0; return; }
-  if (!run.over) { acc = Math.min(acc + dt * fast, .12 * fast); while (acc >= S.DT && !run.over) { step(); acc -= S.DT; } }
+  hop(dt); if (!run.over) { acc = Math.min(acc + dt * fast, .12 * fast); while (acc >= S.DT && !run.over) { step(); acc -= S.DT; } }
   else if (rep) { rep.t += dt * rep.sp; if (rep.t >= rep.len) endReplay(); }
   else { run.over += dt; if (!run.done) { if (menu) { newRun(''); return; } const wait = pend !== null && run.over < 12; if (!wait) endRun(); else ui.waiting(); } else if (run.over > run.pause && !ui.blocked()) next(); if (run && run.done && !run.pause) run.pause = run.over + (opt.speed > 1 ? 1.5 : 2.1); }
 }
@@ -147,6 +152,7 @@ function render(dt) {
       const N = T.N, place = k => { k = (k + N) % N; const z = T.zone[k] ? T.zones[T.zone[k] - 1] : null, s = z ? -z.s : 1, o = s * (T.C[k][2] + .9); return [T.C[k][0] - T.ty[k] * o, T.C[k][1] + T.tx[k] * o, 6.4, k]; }, off = post ? (L0.ci === undefined ? 0 : (L0.ci - post[3] + N * 1.5) % N - N / 2) * T.u : 0;
       if (!post || off > 13 || off < -75) { const k = (L0.ci || 0) + Math.round((14 + v * 1.7) / T.u); post = place(k); cam.set = false; } const dx = L0.X - post[0], dy = L0.Y - post[1], q = Math.hypot(dx, dy); tx = L0.X; ty = L0.Y; z = .7; want = Math.hypot(q, post[2] - z); tilt = Math.asin((post[2] - z) / want); yaw = Math.atan2(dy, dx); low = 1; near = .5; stiff = 1; fov = clamp(2 * Math.atan((7.2 + q * .05) * u * wide / want), .16, 1.15); }
   }
+  if (cam.rush > 0) { cam.rush -= dt; sp0 = Math.max(sp0, 9); }
   if (cam.set && !stiff) { const turn = 1 - Math.exp(-dt * (shot === 'chase' ? 4.2 : 2.4)); cam.yaw += S.wrap(yaw - cam.yaw) * turn; } else cam.yaw = yaw; if (!cam.set) { cam.x = tx; cam.y = ty; cam.d = want; cam.tilt = tilt; cam.z = z; cam.fov = fov; cam.set = true; } const e = stiff && shot === 'bonnet' ? 1 : 1 - Math.exp(-dt * (shot === 'side' ? 9 : sp0)), ez = stiff ? 1 : 1 - Math.exp(-dt * (view === 'free' ? 14 : 1.8)); cam.x += (tx - cam.x) * e; cam.y += (ty - cam.y) * e; cam.z += (z - cam.z) * ez; cam.fov += (fov - cam.fov) * (stiff ? .12 : ez);
   if (shot === 'side' && post) { const dx = cam.x - post[0], dy = cam.y - post[1]; cam.d = Math.hypot(dx, dy, post[2] - cam.z); cam.tilt = Math.asin((post[2] - cam.z) / cam.d); cam.yaw = Math.atan2(dy, dx); } else { cam.d += (want - cam.d) * ez; cam.tilt += (tilt - cam.tilt) * ez; }
   cam.low = low; let jx = 0, jy = 0, jw = 0; if (cam.shake > .01) { cam.shake *= Math.exp(-dt * 5.5); const q = cam.shake * (low ? .22 : cam.d * .011); jx = Math.sin(time * 71) * q; jy = Math.cos(time * 57) * q; jw = Math.sin(time * 49) * cam.shake * .008; }
@@ -196,14 +202,14 @@ function input(cv) {
 function tapCar(x, y) { if (rep) return endReplay(); let b = null, q = 44; for (const d of run.D) { const p = paint.project(d.X, d.Y, .6), l = Math.hypot(p[0] - x, p[1] - y); if (l < q) { q = l; b = d; } } if (b) { sound.tap(); watch(run.D.indexOf(b)); } }
 function goFree() { if (cam.free) return; cam.free = true; cam.fz = cam.low ? 60 : cam.d; cam.set = cam.set && !cam.low; cam.shot = ''; cam.tx = cam.x; cam.ty = cam.y; ui.watching(); }
 function zoom(v) { if (cam.free) cam.fz = clamp(v, 22, 900); else cam.uz = clamp(v, .42, 3.4); }
-function watch(i) { cam.lead = clamp(i, 0, run.D.length - 1); opt.view = 'one'; cam.free = false; keep(); ui.watching(); }
+function watch(i) { cam.lead = clamp(i, 0, run.D.length - 1); cam.home = null; const d = run.D[cam.lead]; cam.stay = d && d.out ? d : null; /* tapped a wreck on purpose? then stay with it */ opt.view = 'one'; cam.free = false; keep(); ui.watching(); }
 function shoot(v) { opt.cam = v; opt.view = 'one'; cam.free = false; cam.uz = 1; tv.t = 0; keep(); ui.watching(); }
 function look(v) { opt.view = v; cam.free = false; cam.uz = 1; keep(); ui.watching(); }
 
 /* ---- saving, and what happens while nobody watches ------------------------------------------------------------------- */
 let cloud = null, lastCloud = 0, lastLocal = 0, hidden = 0;
-function save(now) { const t = Date.now(); if (!G) return; if (!now && t - lastLocal < 4000) return; lastLocal = t; const d = G.pack(); d.at = t; d.opt = opt; d.tut = G.tut; d.seen = G.seen; d.lead = cam.lead; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} if (cloud && !cloud.busy && (now || t - lastCloud > 90000)) { lastCloud = t; cloud.busy = true; cloud.ref.set({ json: JSON.stringify(d), time: d.time, at: t }).catch(() => {}).finally(() => { cloud.busy = false; }); } return d; }
-function load(d) { G = L.Game.unpack(d); G.at = d.at; G.tut = d.tut === undefined ? 99 : d.tut; G.seen = d.seen || {}; cam.lead = d.lead || 0; }
+function save(now) { const t = Date.now(); if (!G) return; if (!now && t - lastLocal < 4000) return; lastLocal = t; const d = G.pack(); d.at = t; d.opt = opt; d.tut = G.tut; d.seen = G.seen; d.lead = duel ? duel.was : cam.home === null ? cam.lead : cam.home; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {} if (cloud && !cloud.busy && (now || t - lastCloud > 90000)) { lastCloud = t; cloud.busy = true; cloud.ref.set({ json: JSON.stringify(d), time: d.time, at: t }).catch(() => {}).finally(() => { cloud.busy = false; }); } return d; }
+function load(d) { G = L.Game.unpack(d); G.at = d.at; G.tut = d.tut === undefined ? 99 : d.tut; G.seen = d.seen || {}; cam.lead = d.lead || 0; cam.home = null; }
 function keep() { try { localStorage.setItem('keresztbe-opt', JSON.stringify(opt)); } catch (e) {} }
 function setOpt(o) { Object.assign(opt, o); sound.levels(opt.mus, opt.sfx); if ('pic' in o && paint) { paint.scale = opt.pic === 'saver' ? .8 : 1; fpsAvg = 16; fpsN = -60; size(); } keep(); }
 async function useCloud() {
@@ -229,7 +235,7 @@ async function start(hot) {
 }
 const api = window.game = { get G() { return G; }, get T() { return T; }, get run() { return run; }, get worth() { return worthAt; }, get rep() { return rep; }, replay, endReplay, cam, opt, sound, setOpt, setMenu, look, shoot, watch, goTo, askLab, keep, get menu() { return menu; }, get paint() { return paint; }, get first() { return first; }, get duel() { return duel; }, startDuel, quitDuel() { if (!duel || duel.over) return; const u = duel, r = G.duelEnd(u.k, false); if (rep) { rep = null; ui.replay(null); } u.over = u.shown = u.carded = true; newRun(''); save(true); return r; }, get worker() { return !!worker; },
   buy(id) { const r = G.buy(id); if (!r) { sound.no(); return false; } const part = L.PART[id]; sound.ratchet(!part); if (part) { dress(); restart(id); } else if (L.SKILL[id].g !== 'Training' || id === 'crew') { restart(id); worthAt = {}; senseT = 6; } else if (id === 'prac') practice(); save(); return r; }, fitFor(b) { let any = 0; for (const s in b.fit) if (G.own[b.fit[s]] && G.mount(b.fit[s])) any = 1; if (!any) return; sound.ratchet(false); dress(); restart('bet'); save(); }, mount(id) { if (duel || !G.mount(id)) return; sound.ratchet(false); dress(); restart(id); save(); }, tune(id, v) { G.tune(id, v); restart(''); save(); }, setPraise(p) { G.setPraise(p); practice(); save(); }, shake() { if (!G.lv.shake || G.wild) return false; G.wild = 3; restart(''); sound.go(); return true; },
-  ghost(on) { first = !!on; newRun('new'); if (on) watch(run.D.length - 1); }, reset() { try { localStorage.removeItem(KEY); } catch (e) {} G = new L.Game(0, G.names); G.tut = 0; G.seen = {}; first = false; cam.lead = 0; opt.view = 'one'; worthAt = {}; openCourse(); dress(); newRun('new'); save(true); ui.rebuild(); }, save, load(d) { load(d); openCourse(); dress(); newRun('new'); ui.rebuild(); }, away, size,
+  ghost(on) { first = !!on; newRun('new'); if (on) watch(run.D.length - 1); }, reset() { try { localStorage.removeItem(KEY); } catch (e) {} G = new L.Game(0, G.names); G.tut = 0; G.seen = {}; first = false; cam.lead = 0; cam.home = null; opt.view = 'one'; worthAt = {}; openCourse(); dress(); newRun('new'); save(true); ui.rebuild(); }, save, load(d) { load(d); openCourse(); dress(); newRun('new'); ui.rebuild(); }, away, size,
   pause(v) { running = !v; last = performance.now(); }, tick(dt, draw) { update(dt); if (draw !== false) { render(dt); } ui.tick(dt, run); }, restart, get smoke() { return smoke; } };
 window.addEventListener('DOMContentLoaded', () => { const h = window.claude && window.claude.hot; if (h && h.ready) h.ready(start); else start(h && h.data); });
 })();

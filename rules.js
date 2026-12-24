@@ -121,7 +121,7 @@ function carOf(fit, adj) { const K = Object.assign({}, S.STOCK); for (const [s] 
 function rival(k) { const q = RIVALS[k], w = (root.RIVAL_BRAINS || (typeof require === 'function' ? require('./rivals.js') : []))[k]; return { q, fit: Object.assign({}, stockFit, q.fit), car: carOf(q.fit), B: sensesOf(q.lv), w: w ? S.dec(w.w) : null, avg: w ? w.e : 0 }; }
 
 /* ---- the crew ------------------------------------------------------------------------------------ */
-const NAMES = ['Zsófi', 'Bence', 'Panni', 'Tibi', 'Réka', 'Marci', 'Öcsi', 'Lili', 'Gergő', 'Kata', 'Dénes', 'Nóri', 'Vili', 'Jázmin', 'Sanyi', 'Eszter'];
+const NAMES = ['Laci', 'Bence', 'Panni', 'Tibi', 'Réka', 'Marci', 'Öcsi', 'Lili', 'Gergő', 'Kata', 'Dénes', 'Nóri', 'Vili', 'Jázmin', 'Sanyi', 'Eszter'];
 const COLORS = ['#e8603c', '#7cc7b4', '#f0cf7a', '#6fa3d8', '#d98bb0', '#a9c46c', '#f2efe4', '#b38ce0', '#e09a4a', '#5fc6de', '#c96b6b', '#8fd694', '#c9b08a', '#ef7fa0', '#8d9fe8', '#d7e07a'];
 const clean = n => Array.from(String(n || '').replace(/[<>&"`\\]/g, '').replace(/\s+/g, ' ').trim()).slice(0, 14).join('').trim();
 class Game {
