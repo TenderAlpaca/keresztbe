@@ -175,8 +175,8 @@ async function moving(a) { const m = $('mvs'), t = $('mvt'); if (a === 'savecopy
 $('omv').onclick = () => { api.sound.tap(); move(); };
 
 /* ---- coming back ------------------------------------------------------------------------------------------------------ */
-let aw = null; function away(sec, m, n) { const h = Math.floor(sec / 3600), mi = Math.round(sec / 60) % 60; aw = { n }; card(`<h2>While you were away</h2><p>You were gone for ${h ? h + ' h ' : ''}${mi} min. The crew kept some money coming in: <b>${ft(m)}</b>.</p><p id="awp">${n ? `Now they’re really driving the ${n} practice rounds they owe you…` : ''}</p><button class="go" data-a="close">Carry on</button>`); }
-function awayTick(k, n) { const e = $('awp'); if (e) e.textContent = `Now they’re really driving the ${n} practice rounds they owe you: ${k}`; } function awayDone(n, a, b) { const e = $('awp'); if (!e) return; e.textContent = !n ? '' : b > a * 1.04 ? `They drove ${n} practice rounds and got ${Math.round((b / Math.max(1, a) - 1) * 100)}% better at what you reward.` : `They drove ${n} practice rounds. No real change this time.`; }
+let aw = null; function away(sec, m, n) { const h = Math.floor(sec / 3600), mi = Math.round(sec / 60) % 60; aw = { n }; card(`<h2>While you were away</h2><p>You were gone for ${h ? h + ' h ' : ''}${mi} min. The crew earned <b>${ft(m)}</b> in the meantime.</p><p id="awp">${n ? `They’re still finishing their practice…` : ''}</p><button class="go" data-a="close">Carry on</button>`); }
+function awayTick(k, n) { const e = $('awp'); if (e) e.textContent = `They’re still finishing their practice: ${k} of ${n} rounds.`; } function awayDone(n, a, b) { const e = $('awp'); if (!e) return; e.textContent = !n ? '' : b > a * 1.04 ? `They also practised ${n} rounds and came back ${b >= a * 2 ? 'far' : Math.round((b / Math.max(1, a) - 1) * 100) + '%'} better.` : `They also practised ${n} rounds, but didn’t get any better this time.`; }
 
 /* ---- every frame ---------------------------------------------------------------------------------------------------------- */
 let slow = 0; function tick(dt, run) {
