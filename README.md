@@ -35,6 +35,7 @@ Then open http://localhost:8000. The browser needs WebGL 2.
 | `rivals.js` | The rivals' brains, trained by the same evolution |
 | `scene.js` | Cars and scenery, built in code |
 | `gl.js` | The WebGL 2 renderer |
+| `garage.js` | The car on the turntable in the garage |
 | `audio.js` | Engine, tyres and music, all synthesised |
 | `ui.js`, `index.html` | Menus and everything on screen |
 | `main.js` | The running game: runs, duels, cameras, replays |

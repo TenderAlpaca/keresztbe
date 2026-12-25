@@ -11,18 +11,41 @@ S.rng = s => () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>>
    m weight kg, kw power at the wheels, muF/muR tyre grip, diff 0 open .. 1 welded, lock steering angle (rad),
    sr how fast the wheels can be turned (rad/s), self how much the fronts swing into a slide by themselves,
    hand handbrake strength, sus seconds the weight needs to move over, cg height of the weight, brk brake force,
-   bal share of braking at the front, gear the speed (m/s) where the gearing gives full power, heat how fast rear tyres overheat */
-S.STOCK = { m: 1080, kw: 52, muF: .86, muR: .9, diff: 0, lock: .58, sr: 3.4, self: .35, hand: .3, sus: .2, cg: .54, brk: .8, bal: .68, gear: 16.5, heat: 1.15, a: 1.2, b: 1.3, tw: 1.45, iz: 1.45, mf: 1, cgf: 1, cs: 9, ce: 1.45 };
+   bal share of braking at the front, gear the speed (m/s) where second gear pulls hardest, clu how hard the clutch bites, shift seconds a gear change takes, heat how fast rear tyres overheat */
+S.STOCK = { m: 1080, kw: 52, muF: .86, muR: .9, diff: 0, lock: .58, sr: 3.4, self: .35, hand: .3, sus: .2, cg: .54, brk: .8, bal: .68, gear: 16.5, clu: .35, shift: .2, heat: 1.15, a: 1.2, b: 1.3, tw: 1.45, iz: 1.45, mf: 1, cgf: 1, cs: 9, ce: 1.45 };
 /* a, b: how far the front and rear wheels are from the middle, tw: how wide it stands, iz: how hard it is to turn round, cs / ce: shape of the grip curve, softer on gravel */
-S.newCar = (x, y, h, v) => ({ x, y, h, vx: v, vy: 0, r: 0, st: 0, ax: 0, ay: 0, T: .5, u: 0, F: 0, sl: 0, sr: 0 });
-/* the engine only gives full power near the speed its gears are cut for */
-const band = (v, g) => { const q = Math.log((v < 3 ? 3 : v) / g) * 1.25; return 1 / (1 + q * q); }; S.band = band;
+S.newCar = (x, y, h, v) => ({ x, y, h, vx: v, vy: 0, r: 0, st: 0, ax: 0, ay: 0, T: .5, u: 0, F: 0, sl: 0, sr: 0, g: 0, n: .6, vw: v, cl: 0, cd: 0, ck: 0, sh: 0, to: 0, lk: 1, kn: 0, gn: 0, us: 0 });
+/* the gearbox. each gear runs out of revs at RAT x gear x 1.15 m/s. n is the engine speed, 1 = the red line. an engine is
+   strongest just below it, and has little to give at low revs */
+const RAT = [.6, 1, 1.55, 2.2], red = (K, g) => RAT[g] * K.gear * 1.15, power = n => { const x = n / .87; return x < 1 ? Math.pow(x < .1 ? .1 : x, .62) : n < 1 ? 1 - .6 * (n - .87) : n < 1.04 ? .5 : 0; }; S.RAT = RAT; S.red = red; S.power = power;
+/* the gear somebody would normally be in at this speed, and what the engine can push with there */
+S.gearAt = (K, v) => { let g = 0; while (g < 3 && v > red(K, g) * .985) g++; return g; };
+S.pull = (K, v) => Math.min(K.m * 7, K.kw * 1120 * power(v / red(K, S.gearAt(K, v))) / (v < 4 ? 4 : v));
+const KICK = .15, FLY = 130000;
+/* clutch, gears and revs. gives the push of the engine at the rear wheels. a flywheel that turns faster than the wheels when the
+   clutch bites throws all of that at the tyres at once: that's a clutch kick. turning slower, it drags on them */
+const drive = (c, K, thr, hand, av, dt) => {
+  if (!c.g) c.g = S.gearAt(K, av) + 1; if (c.cd > 0) c.cd -= dt; const spin = Math.min(14, c.us * 9); c.vw += (av + spin - c.vw) * Math.min(1, dt * 22);
+  if (c.cl > 0) { // clutch in
+    c.cl -= dt; if (c.to) { const q = c.vw / red(K, c.to - 1); c.n += ((c.to < c.g ? q * .86 : q) - c.n) * Math.min(1, dt * 9); if (c.cl <= 0) { c.g = c.to; c.to = 0; c.cd = .3; c.gn++; } } else c.n += 4.6 * Math.max(.7, thr) * dt; /* a kick: foot stays down, revs fly up */ c.n = clamp(c.n, .13, 1.45); c.lk = 0; return 0;
+  }
+  const R = red(K, c.g - 1), nw = Math.max(.13, c.vw / R), a = av / R;
+  if (hand && K.hand > .25) { c.n += (.3 + .55 * Math.max(0, thr) - c.n) * dt * 4; c.lk = 0; return 0; } // nobody pulls the handbrake with the clutch still out
+  if (c.cd <= 0) {
+    if (c.ck) { c.cl = KICK; c.cd = .6; c.kn++; return 0; }
+    // change up at the red line, down when it starts to struggle. what the driver has learned moves both points
+    if (c.g < 4 && thr > 0 && c.n > .99 - .32 * Math.max(0, c.sh) && a > .8 - .25 * Math.max(0, c.sh)) { /* wheelspin alone is no reason to change up: they sit on the limiter */ c.to = c.g + 1; c.cl = K.shift; return 0; }
+    if (c.g > 1 && a < .34 + .22 * Math.max(0, -c.sh) - .08 * Math.max(0, c.sh) && av / red(K, c.g - 2) < .95) { c.to = c.g - 1; c.cl = K.shift; return 0; }
+  }
+  let X = 0; if (c.lk) c.n = nw; else { const M = FLY / R, cap = (2500 + 11500 * K.clu) * 19 / R, d = c.n - nw; X = clamp(d * M * 16, -cap, cap); c.n -= X / M * dt; if (Math.abs(c.n - nw) < .012) c.lk = 1; }
+  return (thr > 0 ? thr * Math.min(K.m * 7, K.kw * 1120 * power(c.lk ? c.n : Math.min(c.n, .9)) / (av < 4 ? 4 : av)) : 0) + X;
+};
 S.step = function (c, K, steer, thr, hand, dt) {
   const A = K.a, B = K.b, LW = A + B, TW = K.tw, cs0 = K.cs, ce = K.ce, m = K.m, W = m * 9.81, av = Math.abs(c.vx), v = av < 1.5 ? 1.5 : av;
   // front wheels: what the driver asks for, plus the pull of the road that swings them towards where the car is going
   const vf = Math.atan2(c.vy + A * c.r, v), want = clamp(steer * K.lock + vf * K.self, -K.lock, K.lock);
   c.st += clamp(want - c.st, -K.sr * dt, K.sr * dt);
-  const F = thr > 0 ? thr * Math.min(m * 7, K.kw * 1120 * band(av, K.gear) / (av < 4 ? 4 : av)) : 0, Bk = thr < 0 ? -thr * m * 9 * K.brk * (c.vx > 0 ? 1 : -1) : 0;
+  const F0 = drive(c, K, thr, hand, av, dt), F = F0 > 0 ? F0 : 0, Bk = thr < 0 ? -thr * m * 9 * K.brk * (c.vx > 0 ? 1 : -1) : 0;
   const lon = clamp(c.ax, -9, 9) * m * K.cg / LW, Wf = W * B / LW - lon, Wr = W * A / LW + lon, dW = clamp(c.ay * m * K.cg / TW * .52, -Wr * .46, Wr * .46);
   const muR = K.muR * (c.T > 1 ? 1 - .3 * (c.T - 1) : 1), zL = Wr / 2 - dW, zR = Wr / 2 + dW, DL = zL * muR, DR = zR * muR, lo = DL < DR ? DL : DR, all = Wr * muR, Df = Wf * K.muF, d = K.diff;
   // open: both wheels only get what the light one can hold, and the heavy one keeps its side grip. welded: they break loose together
@@ -31,7 +54,7 @@ S.step = function (c, K, steer, thr, hand, dt) {
   const fL = open * (1 - d) + Math.min(DL, DL * wl) * d, fR = open * (1 - d) + Math.min(DR, DR * wl) * d;
   const sL = uL < 1 ? Math.sqrt(1 - .8 * uL * uL) : Math.max(.2, .447 / uL), sR = uR < 1 ? Math.sqrt(1 - .8 * uR * uR) : Math.max(.2, .447 / uR);
   const af = c.st - vf, ar = -Math.atan2(c.vy - B * c.r, v);
-  let brR = clamp(Bk * (1 - K.bal), -all, all), side = 1, Fxr = fL + fR, Fyr = Math.sin(ce * Math.atan(cs0 * ar)) * (DL * sL + DR * sR), spin = uL > uR ? uL : uR;
+  let brR = clamp(Bk * (1 - K.bal) + (F0 < 0 ? -F0 : 0), -all, all), side = 1, Fxr = fL + fR, Fyr = Math.sin(ce * Math.atan(cs0 * ar)) * (DL * sL + DR * sR), spin = uL > uR ? uL : uR;
   if (hand > 0) { const q = K.hand * hand; brR = clamp(brR + q * 1.05 * all * (c.vx > 0 ? 1 : -1), -all, all); Fxr *= 1 - q; }
   if (brR) { const q = Math.abs(brR) / all; side = q < .98 ? Math.sqrt(1 - .85 * q * q) : .36; Fxr -= brR; Fyr *= side; }
   const lim = Df * .92, Fxf = -clamp(Bk * K.bal, -lim, lim), Fyf = Df * Math.sin(ce * Math.atan(cs0 * af)) * Math.sqrt(1 - (Fxf / Df) * (Fxf / Df)), cs = Math.cos(c.st), sn = Math.sin(c.st);
@@ -44,7 +67,7 @@ S.step = function (c, K, steer, thr, hand, dt) {
   c.h += c.r * dt; const q = Math.cos(c.h), w = Math.sin(c.h); c.x += (c.vx * q - c.vy * w) * dt; c.y += (c.vx * w + c.vy * q) * dt;
   // how hard the rear tyres are being dragged over the road, for smoke, marks, sound and heat
   const lat = Math.abs(Math.sin(ar)) * v, sp = spin > 1 ? Math.min(9, (spin - 1) * 4) : 0, lock = side < .4 ? av : 0, sl = lat + sp + lock;
-  c.sl = sl; c.u = spin; c.F = F; c.T += (clamp(sl * .085 * K.heat, 0, 1.9) + .35 - c.T) * dt * .22;
+  c.sl = sl; c.u = spin; c.us = ((uL > 1 ? uL - 1 : 0) + (uR > 1 ? uR - 1 : 0)) / 2; c.F = F; c.T += (clamp(sl * .085 * K.heat, 0, 1.9) + .35 - c.T) * dt * .22;
 };
 
 /* ---- courses -------------------------------------------------------------------- */
@@ -68,6 +91,11 @@ S.track = function (def) {
   for (let k = 0, on = null; k <= N; k++) { const i = (st + k) % N, s = Math.abs(cu[i]) > lim && k < N ? Math.sign(cu[i]) : 0; if (on && s !== on.s) { if (on.n * u > 9) zones.push(on); on = null; } if (s && !on) on = { a: i, n: 0, s, turn: 0 }; if (on) { on.n++; on.turn += Math.abs(cu[i]) * u; } }
   const Z = zones.filter(z => z.turn > .35); Z.forEach((z, q) => { z.id = q + 1; for (let k = -3; k < z.n + 2; k++) zone[(z.a + k + N) % N] = q + 1; });
   const T = { def, id: def.id, C, N, len, u, x0, y0, x1: x0 + (w - 1) * CELL, y1: y0 + (h - 1) * CELL, w, h, g, CELL, tx, ty, hd, cu, zone, zones: Z, grip: def.grip || 1, wet: !!def.wet, surf: def.surf || '' };
+  // marks: what the judges want to see in each corner. an outer zone the tail should be in, a cone on the inside to brush past, or both in a long one
+  let lk = 'clip'; const M = T.marks = [], off = (i, o) => [C[i][0] - ty[i] * o, C[i][1] + tx[i] * o]; T.mk = new Uint8Array(N); T.nx = new Uint8Array(N);
+  Z.forEach((z, q) => { const L = z.n * u, zn = (from, to) => { const a = Math.round(z.a + z.n * from), n = Math.max(4, Math.round(z.n * (to - from))), h = C[(a + (n >> 1)) % N][2], big = h > 11, f0 = big ? -.24 : 1 - clamp(h * .44, 2.5, 4.6) / h, f1 = big ? .3 : 1; M.push({ z: q + 1, k: 'zone', a, n, s: -z.s, f0, f1, len: n * u, t: -z.s * h * (big ? -.06 : f0 + (1 - f0) * .45 - 1 / h) }); }, cl = f => { const i = (Math.round(z.a + z.n * f) + N) % N, h = C[i][2], in0 = h > 11 ? 3.6 : .25, p = off(i, z.s * (h - in0)); M.push({ z: q + 1, k: 'clip', a: i - Math.round(6 / u), n: Math.round(12 / u) + 1, i, s: z.s, x: p[0], y: p[1], h0: in0, t: z.s * (h - 1.85 - in0) }); };
+    if (L > 62) { cl(.2); zn(.98 - clamp(34 / L, .25, .45), .98); } else if (L > 23 && lk === 'clip') zn(Math.max(.05, .98 - 27 / L), .98); else cl(.3); lk = M[M.length - 1].k; });
+  M.forEach((m, q) => { m.id = q + 1; for (let k = 0; k < m.n; k++) T.mk[(m.a + k + N) % N] = q + 1; }); if (M.length) for (let i = 0; i < N; i++) { let k = 0; while (k < N && !T.mk[(i + k) % N]) k++; T.nx[i] = T.mk[(i + k) % N]; }
   // patches: [from, to, what], as shares of a lap
   if (def.patch) { T.kinds = [T.surf || 'dry']; T.gk = [1]; T.under = new Uint8Array(N); for (const [f, t, n] of def.patch) { let k = T.kinds.indexOf(n); if (k < 0) { k = T.kinds.length; T.kinds.push(n); T.gk.push(SURF[n].g / SURF[T.surf || 'dry'].g); } for (let i = Math.floor(f * N); i < t * N; i++) T.under[(i + N) % N] = k; } }
   T.sd = (x, y) => { const i = clamp((x - x0) / CELL, 0, w - 1.01), j = clamp((y - y0) / CELL, 0, h - 1.01), a = i | 0, b = j | 0, p = i - a, q = j - b, k = b * w + a; return (g[k] * (1 - p) + g[k + 1] * p) * (1 - q) + (g[k + w] * (1 - p) + g[k + w + 1] * p) * q; };
@@ -77,36 +105,45 @@ const wrap = a => { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU;
 
 /* ---- brains -----------------------------------------------------------------------
    Left and right are mirror images, and the brain is built that way: signals that have a side (NA) steer, signals that
-   don't (NS) work the pedals, hidden neurons see everything twice, once mirrored. So a left hander taught on the car
-   park also works to the right. Weights: NA->steer, NS->throttle, NS->handbrake, hidden in, hidden out. */
-const NA = 11, NS = 15, NHM = 12, NI = NA + NS, OA = 0, OT = NA, OB = NA + NS, OH = NA + NS * 2, OV = OH + NHM * NI, NW = OV + NHM * 5;
-Object.assign(S, { NA, NS, NH: NHM, NW, NI });
-/* side signals:  0-2 rays left minus right (outer, middle, inner) 3 sideways speed 4 yaw rate 5 steering 6 slide angle 7-9 pace notes 10 memory
-   plain signals: 0 one 1 speed 2 ray ahead 3-5 rays both sides 6 slide angle 7 wheelspin 8 tyre heat 9 bend now 10 bend ahead 11 points at risk 12 memory 13 grip here 14 grip further on */
-/* brains from before the crew could read the road had 13 plain signals. the new ones start at zero, so an old brain drives exactly as it did */
-S.grow = o => { if (o.length === NW) return o; const w = new Float32Array(NW), n = 13, m = NA + n, cp = (a, b, k) => { for (let i = 0; i < k; i++) w[b + i] = o[a + i] || 0; }; cp(0, 0, NA); cp(NA, OT, n); cp(NA + n, OB, n); for (let j = 0; j < NHM; j++) { const q = NA + n * 2 + j * m; cp(q, OH + j * NI, NA); cp(q + NA, OH + j * NI + NA, n); cp(NA + n * 2 + NHM * m + j * 5, OV + j * 5, 5); } return w; };
+   don't (NS) work the pedals and the gears, hidden neurons see everything twice, once mirrored. So a left hander taught on the car
+   park also works to the right. Weights: NA->steer, NS->throttle, NS->handbrake, NS->clutch, NS->gears, hidden in, hidden out. */
+const NA = 14, NS = 20, NHM = 12, NO = 7, NI = NA + NS, OA = 0, OT = NA, OB = NA + NS, OC = NA + NS * 2, OG = NA + NS * 3, OH = NA + NS * 4, OV = OH + NHM * NI, NW = OV + NHM * NO;
+Object.assign(S, { NA, NS, NH: NHM, NW, NI, NO, OT, OB, OC, OG, OH, OV });
+/* side signals:  0-2 rays left minus right (outer, middle, inner) 3 sideways speed 4 yaw rate 5 steering 6 slide angle 7-9 pace notes 10 memory 11 the next mark 12 the car they chase 13 how sideways it is
+   plain signals: 0 one 1 speed 2 ray ahead 3-5 rays both sides 6 slide angle 7 wheelspin 8 tyre heat 9 bend now 10 bend ahead 11 points at risk 12 memory 13 grip here 14 grip further on 15 revs 16 gear 17 how soon the next mark comes 18 how close the other car is 19 how far ahead it is */
+/* brains from older versions had fewer signals (13 or 15 plain ones, 11 with a side) and no clutch. what's new starts at zero, so an old brain drives as it did */
+S.grow = o => { if (o.length === NW) return o; const w = new Float32Array(NW), n = o.length === 385 ? 13 : 15, A = 11, m = A + n, cp = (a, b, k) => { for (let i = 0; i < k; i++) w[b + i] = o[a + i] || 0; }; cp(0, 0, A); cp(A, OT, n); cp(A + n, OB, n); for (let j = 0; j < NHM; j++) { const q = A + n * 2 + j * m; cp(q, OH + j * NI, A); cp(q + A, OH + j * NI + NA, n); cp(A + n * 2 + NHM * m + j * 5, OV + j * NO, 5); } return w; };
 S.think = function (w, D, nh) {
-  const a = D.ia, s = D.is; let st = 0, th = w[OT] * .5, hb = w[OB] * .5 - .6, ma = 0, ms = 0;
+  const a = D.ia, s = D.is, ped = D.B.ped; let st = 0, th = w[OT] * .5, hb = w[OB] * .5 - .6, ck = w[OC] * .5 - .8, gr = w[OG] * .5, ma = 0, ms = 0;
   for (let i = 0; i < NA; i++) st += w[i] * a[i];
-  for (let i = 1; i < NS; i++) { th += w[OT + i] * s[i]; hb += w[OB + i] * s[i]; }
-  for (let j = 0; j < nh; j++) { const o = OH + j * NI, v = OV + j * 5; let x = 0, y = 0; for (let i = 0; i < NA; i++) x += w[o + i] * a[i]; for (let i = 0; i < NS; i++) y += w[o + NA + i] * s[i]; const p = Math.tanh(y + x), q = Math.tanh(y - x), d = p - q, e = p + q; st += w[v] * d; th += w[v + 1] * e; hb += w[v + 2] * e; ma += w[v + 3] * d; ms += w[v + 4] * e; }
-  D.steer = Math.tanh(st); D.thr = clamp(Math.tanh(th) + .35, -1, 1); D.hand = Math.tanh(hb) > 0 ? 1 : 0;
+  for (let i = 1; i < NS; i++) { const q = s[i]; if (q) { th += w[OT + i] * q; hb += w[OB + i] * q; if (ped) { ck += w[OC + i] * q; gr += w[OG + i] * q; } } }
+  for (let j = 0; j < nh; j++) { const o = OH + j * NI, v = OV + j * NO; let x = 0, y = 0; for (let i = 0; i < NA; i++) x += w[o + i] * a[i]; for (let i = 0; i < NS; i++) y += w[o + NA + i] * s[i]; const p = Math.tanh(y + x), q = Math.tanh(y - x), d = p - q, e = p + q; st += w[v] * d; th += w[v + 1] * e; hb += w[v + 2] * e; ma += w[v + 3] * d; ms += w[v + 4] * e; if (ped) { ck += w[v + 5] * e; gr += w[v + 6] * e; } }
+  D.steer = Math.tanh(st); D.thr = clamp(Math.tanh(th) + .35, -1, 1); D.hand = Math.tanh(hb) > 0 ? 1 : 0; D.c.ck = ped && ck > 0 ? 1 : 0; D.c.sh = ped ? Math.tanh(gr) : 0;
   if (D.B.mem) { D.ma += (Math.tanh(ma) - D.ma) * .12; D.ms += (Math.tanh(ms) - D.ms) * .12; }
 };
-/* what a crew can sense: rays 0-2 (3, 5, 7 of them), far metres they see, eyes look where the car is going, notes 0-2, feel, mem, nh neurons */
-S.SENSE = { rays: 0, far: 38, eyes: 0, notes: 0, feel: 0, mem: 0, read: 0, nh: 4 };
+/* what a crew can sense: rays 0-2 (3, 5, 7 of them), far metres they see, eyes look where the car is going, notes 0-2, feel, mem, nh neurons,
+   ped: they use the clutch and pick their gears, mark: they look for zones and cones, tan: they can follow another car */
+S.SENSE = { rays: 0, far: 38, eyes: 0, notes: 0, feel: 0, mem: 0, read: 0, ped: 0, mark: 0, tan: 0, nh: 4 };
 
 const LINE = [0, .07, .25, .66];
-/* what a slide is worth by where it is on the road. d: metres left before it's a crash, h: half the road's width.
-   double right at the edge, normal some way off it, half down the middle */
-S.edge = (d, h) => { const n = Math.min(3.5, h * .45); return (1 + clamp((n - d) / (n - .4), 0, 1)) * (1 - .5 * clamp(((d + .85) / h - .55) / .33, 0, 1)); };
+/* what a slide is worth by where it is on the road, away from the marks. d: metres left before it's a crash, h: half the road's width */
+S.edge = (d, h) => { const n = Math.min(3.5, h * .45); return (1 + .2 * clamp((n - d) / (n - .4), 0, 1)) * (1 - .3 * clamp(((d + .85) / h - .55) / .33, 0, 1)); };
+/* how far is a point from the bodywork? 0 when the car is on top of it */
+S.gapTo = (c, K, x, y) => { const q = Math.cos(c.h), w = Math.sin(c.h), dx = x - c.x, dy = y - c.y, l = dx * q + dy * w - (K.a - K.b) / 2, m = dy * q - dx * w; return Math.hypot(Math.max(0, Math.abs(l) - (K.a + K.b) / 2 - .72), Math.max(0, Math.abs(m) - .8)); };
+/* two cars as two circles each: how close are they? below 0 they touch */
+const ends = (c, e) => [c.x + Math.cos(c.h) * e, c.y + Math.sin(c.h) * e]; S.between = (a, b) => { let d = 1e9; for (const e of [1.1, -1.1]) { const p = ends(a, e); for (const f of [1.1, -1.1]) { const q = ends(b, f); d = Math.min(d, Math.hypot(p[0] - q[0], p[1] - q[1]) - 1.84); } } return d; };
+/* and when they do: push them apart and pass the knock on */
+S.touch = (a, b) => { let hit = false; for (const e of [1.1, -1.1]) for (const f of [1.1, -1.1]) { const p = ends(a, e), q = ends(b, f), dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || .01, o = 1.84 - l; if (o <= 0) continue; hit = true; const nx = dx / l, ny = dy / l, W = c => { const u = Math.cos(c.h), v = Math.sin(c.h); return [c.vx * u - c.vy * v, c.vx * v + c.vy * u]; }, va = W(a), vb = W(b), rel = (vb[0] - va[0]) * nx + (vb[1] - va[1]) * ny, J = rel < 0 ? -rel * .6 : 0; for (const [c, sg, g] of [[a, -1, e], [b, 1, f]]) { c.x += nx * o / 2 * sg; c.y += ny * o / 2 * sg; const u = Math.cos(c.h), v = Math.sin(c.h), jx = nx * J * sg, jy = ny * J * sg, side = jy * u - jx * v; c.vx += jx * u + jy * v; c.vy += side; c.r += side * g * .35; } } return hit; };
+/* a run written down, for others to chase */
+S.ghost = (w, K, T, B, k0, v0, secs) => { const d = new S.Driver(w, K, T, B, k0, 0, v0), R = []; for (let i = 0; i < secs / DT; i++) { if (i % THINK === 0) { const c = d.c; R.push([c.x, c.y, c.h, c.vx, c.vy, d.ci]); } if (!d.tick()) break; } return R; };
+
 /* one driver in one run */
 S.Driver = class {
   constructor(w, K, T, B, k0, lane, v0) {
     const a = T.C[k0]; this.w = w; this.K = K; this.T = T; this.B = B; this.c = S.newCar(a[0] - T.ty[k0] * (lane || 0), a[1] + T.tx[k0] * (lane || 0), T.hd[k0], v0 || 9);
     this.ia = new Float32Array(NA); this.is = new Float32Array(NS); this.is[0] = 1; this.steer = this.thr = this.hand = 0; this.ma = this.ms = 0; this.ray = new Float32Array(7);
     this.ci = k0; this.laps = 0; this.p0 = k0; this.p = 0; this.best = 0; this.n = 0; this.t = 0; this.out = 0; this.why = ''; this.stall = 0;
-    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9;
+    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9; this.mk = 0; this.fl = 0; this.cg = 9; this.fill = 0; this.clips = 0; this.cones = 0; this.seen = 0; this.good = 0; this.inz = false; this.L = null; this.G = null; this.cf = 1; this.gl = 0; this.gd = 0; this.hc = 0; this.hits = 0;
   }
   look() {
     const { c, T, B, ray, ia, is } = this, sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, o = c.h + (B.eyes ? be * .8 : 0), far = B.far;
@@ -117,11 +154,14 @@ S.Driver = class {
     if (B.feel) { is[7] = Math.min(1.6, c.u) - .5; is[8] = c.T - .8; is[11] = this.pend > 0 ? Math.min(1, this.chain * .25 + .3) : 0; }
     if (B.read && T.under) { const g = T.gk, u = T.under, i = this.ci, q = g[u[i]]; is[13] = (q - 1) * 1.6; is[14] = (g[u[(i + Math.round((6 + sp * .85) / T.u)) % T.N]] - q) * 1.6; }
     if (B.mem) { ia[10] = this.ma; is[12] = this.ms; }
+    if (B.mark && T.marks.length) { const N = T.N, i = this.ci, q = T.marks[T.nx[i] - 1], go = ((q.a - i) % N + N) % N, m = go > N - q.n ? 0 : go * T.u, near = 1 / (1 + m / 18), at = (c.y - T.C[i][1]) * T.tx[i] - (c.x - T.C[i][0]) * T.ty[i]; ia[11] = clamp((q.t - at) / 5, -1.6, 1.6) * near * Math.cos(clamp(wrap(T.hd[i] - c.h), -1.2, 1.2)); is[17] = near; }
+    const L = this.L; if (L && !L.out && B.tan) { const q = Math.cos(c.h), w = Math.sin(c.h), dx = L.x - c.x, dy = L.y - c.y, l = dx * q + dy * w, m = dy * q - dx * w, d = Math.hypot(l, m), n = d < 45 ? 1 / (1 + d / 9) : 0; ia[12] = m / (d + 2) * n * 2; ia[13] = clamp(wrap(L.h - c.h), -1.2, 1.2) * n * 1.5; is[18] = n; is[19] = clamp(l / 12, -1, 1.5) * n; } else { ia[12] = ia[13] = is[18] = is[19] = 0; }
+    if (B.ped) { is[15] = c.n * 1.4 - .9; is[16] = c.g * .4 - .9; }
   }
   /* one step of 1/160 s; the brain decides every eighth */
   tick() {
     if (this.out) return false; const { c, T } = this;
-    if (this.n % THINK === 0) { if (this.K.on || this.K0) { if (!this.K0) this.K0 = this.K; this.K = this.K0.on[T.under[this.ci]]; } this.look(); S.think(this.w, this, this.B.nh); if (this.judge(THINK * DT)) return false; }
+    if (this.n % THINK === 0) { const g = this.G; if (g) { const q = g[Math.min(g.length - 1, this.n / THINK)], L = this.L || (this.L = {}); L.x = q[0]; L.y = q[1]; L.h = q[2]; L.vx = q[3]; L.vy = q[4]; L.ci = q[5]; L.out = this.n / THINK >= g.length; } if (this.K.on || this.K0) { if (!this.K0) this.K0 = this.K; this.K = this.K0.on[T.under[this.ci]]; } this.look(); S.think(this.w, this, this.B.nh); if (this.judge(THINK * DT)) return false; }
     const K = this.K; this.n++; this.t += DT; S.step(c, K, this.steer, this.thr, this.hand, DT); if (this.hand && K.hand > .05) this.hb += DT; if (c.sl > 1.5) this.rub += (c.sl - 1.5) * DT; /* rubber left on the road */ return true;
   }
   judge(dt) {
@@ -135,6 +175,11 @@ S.Driver = class {
     const zn = T.zone[i], sd = sp > 5 && ab < 1.5 ? be > .17 ? 1 : be < -.17 ? -1 : 0 : 0; if (zn && zn !== this.oz) { this.oz = zn; this.turns = 0; this.zig = false; }
     if (sd && sd !== this.side) { if (this.side && !(zn && sd === -T.zones[zn - 1].s) /* catching it back into the corner is a save */ && ++this.turns > 1) { const l = this.pend / 2; this.pend = l; this.chain = 0; this.zigs++; this.zigLost += l; this.zig = true; this.ev && this.ev('zig', this, l); } this.side = sd; }
     const s = T.sd(c.x, c.y), gap = s - .85; this.ef = S.edge(gap, C[i][2]);
+    // behind another car: the closer they stay and the more they copy it, the more everything is worth. a touch costs half the slide
+    const L = this.L; this.cf = 1; if (L && !L.out) { const dx = L.x - c.x, dy = L.y - c.y, e = Math.hypot(dx, dy), ah = (((L.ci - i) % N + N * 1.5) % N - N / 2) * T.u, lb = Math.atan2(L.vy, Math.max(2, L.vx)), px = clamp((19 - e) / 14.5, 0, 1), same = Math.abs(lb) < .2 || Math.sign(lb) === Math.sign(be) && ab > .2; this.cf = ah < -3.5 ? .4 : (.5 + 1.5 * px) * (same ? 1 : .65); this.gl += gain * px; this.gd += gain; if (this.hc > 0) this.hc -= dt; else if (e < 4.2 && S.between(c, L) < .02) { this.hc = 1; this.hits++; this.pend *= .5; this.ev && this.ev('touch', this); } }
+    // the marks: how much of the zone did the tail fill, how close did the car get to the cone?
+    const m1 = T.mk[i]; this.inz = false; if (m1 !== this.mk) { const q = this.mk && T.marks[this.mk - 1]; if (q && q.k === 'zone' && this.fl >= 0) { const f = Math.min(1, this.fl / (q.len * .85)); this.seen++; this.fill += f; if (f > .6) this.good++; if (f > .3) this.bonus(f > .9 ? 12 : 0, ab, sp); this.ev && this.ev('zone', this, f, q); } else if (q && q.k === 'clip' && this.cg < 90) { const g = this.cg; this.seen++; if (g > 0 && g < 3) { this.clips++; if (g < 1.5) this.good++; this.bonus(16 * (1 - Math.max(0, g - .4) / 2.6), this.ca, sp); } if (g < 3) this.ev && this.ev(g > 0 ? 'clip' : 'cone', this, g, q); if (!g) this.cones++; } this.mk = m1; this.fl = m1 && (this.n || 0) > 8 ? 0 : -1e9; this.cg = m1 ? 9 : 99; }
+    if (m1 && dr) { const q = T.marks[m1 - 1]; if (q.k === 'zone') { const b = this.K.b + .75, x = c.x - Math.cos(c.h) * b, y = c.y - Math.sin(c.h) * b, o = ((y - C[i][1]) * T.tx[i] - (x - C[i][0]) * T.ty[i]) * q.s; const h = C[i][2], u = Math.max(h * q.f0 - o, q.f1 < 1 ? o - h * q.f1 : 0); if (u <= 0) { this.inz = true; this.fl += gain; } this.ef = u <= 0 ? 2.3 : clamp(2 - u / h * 1.7, .5, 2); } else { const g = S.gapTo(c, this.K, q.x, q.y); if (g < this.cg) { this.cg = g; this.ca = ab; } const o = ((c.y - C[i][1]) * T.tx[i] - (c.x - C[i][0]) * T.ty[i]) * q.s, h = C[i][2]; this.ef = clamp(2 - Math.abs(h - 1.65 - q.h0 - o) / h * 1.6, .5, 2); } }
     // a near miss: right along the edge, and away from it again in one piece
     if (dr && gap < .8 && gap > 0 && gap < this.nr) this.nr = gap; else if (this.nr < 9 && gap > 1.3) { this.near = Math.min(this.near, this.nr); this.ev && this.ev('near', this, this.nr); this.nr = 9; }
     if (dr) {
@@ -142,17 +187,19 @@ S.Driver = class {
       if (z && z === this.zc) this.zt += dt; else { this.zc = z; this.zt = 0; }
       // a link is a new corner, further along the course, held for a moment. wiggling on the straight earns none
       if (z && this.zt > .3 && z !== this.lz || z && T.zones.length === 1 && this.zt > .3 && this.p - this.lp > N * .6) { if (this.lz) { this.chain++; this.links++; this.lk += this.chain; if (this.chain > this.top) this.top = this.chain; this.ev && this.ev('link', this); } this.lz = z; this.lp = this.p; }
-      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9) * this.ef; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
+      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9) * this.ef * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
     } else { this.cur = 0; this.zt = 0; if ((this.calm += dt) > .6 && (this.pend || this.lz)) this.bank(); }
     if (s < .85) { this.stop('wall'); return true; } if (this.stall > 3) { this.stop('stall'); return true; } if (ab > 1.9 && sp > 2) this.spun = 1; return false;
   }
+  /* what a mark is worth on top, as if they had slid that many metres more */
+  bonus(v, ab, sp) { if (this.zig || !v || !this.lz && !this.pend) return; const q = v * Math.sin(ab) * (sp / 9) * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain)); }
   bank() { if (this.pend > .5) { this.pts += this.pend; if (this.pend > this.bigBank) this.bigBank = this.pend; this.ev && this.ev('bank', this, this.pend); } this.pend = 0; this.chain = 0; this.lz = 0; }
   stop(why) { this.out = 1; this.why = why; if (why === 'time') { if (this.pend) this.bank(); return; } this.lost = this.pend; this.ev && this.ev('out', this, this.pend); this.pend = 0; }
   /* what the coach praises. P: line, angle, speed, points, safe, each 0..3. it is taken literally */
   praise(P) { const v = LINE[P.line | 0] * this.best + P.angle * this.ang * 7 + P.speed * this.fast * .3 + P.points * ((this.pts + this.lost * (P.safe ? 0 : 1)) * .8 + 26 * (1 - Math.exp(-this.raw / 26)) + 7 * Math.min(40, this.lk) /* linking is what they're here for, so a try that works counts even when it's still worth little, and a longer chain counts more */); return this.out && this.why !== 'time' ? v * (1 - .22 * P.safe) : v; }
 };
 S.LEARN = { line: 3, angle: 0, speed: 0, points: 0, safe: 1 }; S.SLIDE = { line: 1, angle: 0, speed: 0, points: 3, safe: 3 };
-S.run = function (w, K, T, B, secs, k0, v0) { const d = new S.Driver(w, K, T, B, k0, 0, v0), n = secs / DT; for (let i = 0; i < n; i++) if (!d.tick()) break; if (!d.out) d.stop('time'); return d; };
+S.run = function (w, K, T, B, secs, k0, v0, ghost) { const d = new S.Driver(w, K, T, B, k0, 0, v0), n = secs / DT; if (ghost) d.G = ghost; for (let i = 0; i < n; i++) if (!d.tick()) break; if (!d.out) d.stop('time'); return d; };
 /* the car on this course: rain and worn asphalt take grip away, and some tyres mind rain more than others */
 /* what the road is made of: grip, and how sharply the tyres let go. some tyres are made for it */
 const SURF = S.SURF = { dry: { g: 1 }, wet: { g: 1, key: 'wet', heat: .3 }, ice: { g: .40, key: 'ice', cs: 7.5, ce: 1.5, heat: .05 }, gravel: { g: .70, key: 'grav', cs: 5.5, ce: 1.2, heat: .5, k: 'loose' }, stone: { g: .9, key: 'stone', cs: 8 } };
@@ -161,11 +208,12 @@ S.fit = (K, T) => { const base = T.surf || (T.wet ? 'wet' : 'dry'), k = S.lay(K,
 
 /* ---- evolution ----------------------------------------------------------------------- */
 const gs = R => Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(TAU * R());
-S.baby = R => { const w = new Float32Array(NW); for (let i = 0; i < NW; i++) w[i] = i < OH ? gs(R) * .5 : i < OV ? gs(R) * .6 : 0; return w; };
+S.baby = R => { const w = new Float32Array(NW); for (let i = 0; i < NW; i++) w[i] = i < OC ? gs(R) * .5 : i < OH ? 0 : i < OV ? gs(R) * .6 : 0; return w; };
 /* which weights matter with these senses, so no change is wasted on a sense nobody has */
-S.mask = B => { const a = [B.rays > 1, 1, B.rays > 0, 1, 1, 1, 1, B.notes > 0, B.notes > 0, B.notes > 1, B.mem], s = [1, 1, 1, B.rays > 1, 1, B.rays > 0, 1, B.feel, B.feel, B.notes > 0, B.notes > 1, B.feel, B.mem, B.read, B.read], on = []; a.forEach((v, i) => v && on.push(OA + i)); s.forEach((v, i) => v && on.push(OT + i, OB + i)); for (let j = 0; j < B.nh; j++) { a.forEach((v, i) => v && on.push(OH + j * NI + i)); s.forEach((v, i) => v && on.push(OH + j * NI + NA + i)); on.push(OV + j * 5, OV + j * 5 + 1, OV + j * 5 + 2); if (B.mem) on.push(OV + j * 5 + 3, OV + j * 5 + 4); } return on; };
+const PED = [0, 1, 2, 6, 10, 15, 16]; // the clutch only listens to what matters for it, or learning everything else gets slower
+S.mask = B => { const a = [B.rays > 1, 1, B.rays > 0, 1, 1, 1, 1, B.notes > 0, B.notes > 0, B.notes > 1, B.mem, B.mark, B.tan, B.tan], s = [1, 1, 1, B.rays > 1, 1, B.rays > 0, 1, B.feel, B.feel, B.notes > 0, B.notes > 1, B.feel, B.mem, B.read, B.read, B.ped, B.ped, B.mark, B.tan, B.tan], on = []; a.forEach((v, i) => v && on.push(OA + i)); s.forEach((v, i) => { if (!v) return; if (i < 15 || i > 16) on.push(OT + i, OB + i); if (B.ped && PED.includes(i)) on.push(OC + i); if (B.ped && (i < 2 || i === 15)) on.push(OG + i); }); for (let j = 0; j < B.nh; j++) { const v = OV + j * NO; a.forEach((q, i) => q && on.push(OH + j * NI + i)); s.forEach((q, i) => q && (i < 15 || i > 16) && on.push(OH + j * NI + NA + i)); on.push(v, v + 1, v + 2); if (B.mem) on.push(v + 3, v + 4); if (B.ped && j < 3) on.push(v + 5); } return on; };
 S.child = function (a, b, R, on, wild) {
-  const w = a.slice(); if (b && R() < .3) for (let i = 0; i < OH; i++) if (R() < .4) w[i] = b[i]; if (b && R() < .15) { const j = R() * NHM | 0; for (let i = 0; i < NI; i++) w[OH + j * NI + i] = b[OH + j * NI + i]; for (let i = 0; i < 5; i++) w[OV + j * 5 + i] = b[OV + j * 5 + i]; }
+  const w = a.slice(); if (b && R() < .3) for (let i = 0; i < OH; i++) if (R() < .4) w[i] = b[i]; if (b && R() < .15) { const j = R() * NHM | 0; for (let i = 0; i < NI; i++) w[OH + j * NI + i] = b[OH + j * NI + i]; for (let i = 0; i < NO; i++) w[OV + j * NO + i] = b[OV + j * NO + i]; }
   const s = (R() < .5 ? .15 : R() < .8 ? .4 : .9) * (wild || 1), p = (R() < .5 ? 4 : 14) / on.length; let any = 0; for (const i of on) if (R() < p) { w[i] = clamp(w[i] + gs(R) * s, -6, 6); any = 1; } if (!any) { const i = on[R() * on.length | 0]; w[i] = clamp(w[i] + gs(R) * s, -6, 6); } return w;
 };
 /* one generation. P: [{w, s: score, a: age, seat}] in any order, returns the next population, best first */
@@ -201,6 +249,17 @@ S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses
   if (P.length < m.pop) { const on = S.mask(m.senses), n = m.crew.length; while (P.length < m.pop) { const a = P[Math.min(R() * n | 0, R() * n | 0)]; P.push({ w: S.child(a.w, P[R() * n | 0].w, R, on, m.wild), s: 0, a: 0, seat: a.seat, id: 0 }); } }
   for (let g = 0; g < m.gens; g++) { if (g) P = S.breed(P, m.pop, m.senses, R, m.wild); S.trial(P, K, T, m.senses, m.praise, R, { starts: m.starts || 2, secs: m.secs || 22 }); H.push(P[0].s); if (tell) tell(g + 1, P[0].s); }
   return { P, hist: H };
+};
+/* a lesson in chasing. only what they do about the other car can change, so they drive alone exactly as before.
+   m: w the pupil, car, senses, course, lead [{w, car, senses}] who drives in front, gens */
+S.lesson = function (m, tell) {
+  const T = S.track(m.course), K = S.fit(m.car, T), B = Object.assign({}, m.senses, { tan: 1 }), R = S.rng(m.seed || 1), on = [], pop = m.pop || 26, L = m.lead.map(q => ({ w: q.w, K: S.fit(q.car, T), B: q.senses }));
+  for (const i of [12, 13]) { on.push(OA + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + i); } for (const i of [18, 19]) { on.push(OT + i, OB + i); if (B.ped) on.push(OC + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + NA + i); }
+  const behind = (w, q) => S.run(w, K, T, B, 22, q[0], q[1], q[2]), start = (k, at, v, gap) => [at, v, S.ghost(L[k].w, L[k].K, T, L[k].B, (at + Math.round(gap / T.u)) % T.N, v, 22)];
+  const test = []; for (let i = 0; i < 6; i++) test.push(start(i % L.length, (i + .5) / 6 * T.N | 0, 9, 9)); const exam = w => { let c = 0, v = 0; for (const q of test) { const d = behind(w, q); c += d.gl / Math.max(1, d.gd) / 6; v += d.praise(S.SLIDE) / 6; } return [v, c]; };
+  let P = [{ w: m.w, s: 0, a: 0 }], best = exam(m.w), w0 = m.w; const was = best[1]; while (P.length < pop) P.push({ w: S.child(m.w, null, R, on, 1.4), s: 0, a: 0 });
+  for (let g = 1; g <= m.gens; g++) { const st = [0, 1, 2].map(() => start(R() * L.length | 0, R() * T.N | 0, 8 + R() * 3, 7 + R() * 5)); for (const p of P) { let s = 0; for (const q of st) s += behind(p.w, q).praise(S.SLIDE) / 3; p.s = p.a ? p.s * .5 + s * .5 : s; p.a++; } P.sort((a, b) => b.s - a.s); if (g % 4 === 0 || g === m.gens) for (const p of P.slice(0, 2)) { const e = exam(p.w); if (e[0] > best[0]) { best = e; w0 = p.w; } } const Q = P.slice(0, 5); while (Q.length < pop) { const a = P[Math.min(R() * 9 | 0, R() * 9 | 0)]; Q.push({ w: S.child(a.w, null, R, on, 1), s: 0, a: 0 }); } P = Q; if (tell) tell(g); }
+  return { w: w0, was, close: best[1] };
 };
 return S;
 }

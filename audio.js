@@ -73,6 +73,10 @@ class Sound {
   bank(v, near, pan) { if (!this.ok || this.live > 18) return; const t = this.c.currentTime, k = v > 300 ? 5 : v > 60 ? 3 : 1; for (let i = 0; i < k; i++) this.tone(this.scale(5 + i * 2), t + i * .065, .8, .13 * near, 'sine', { mod: 3, md: .4, pan }); }
   crash(near) { if (!this.ok || this.live > 18) return; const t = this.c.currentTime; this.tone(190, t, .34, .42 * near, 'triangle', { to: 60, in: .2 }); this.noise(t, .24, .9 * near, 520, 1.1); this.noise(t + .03, .35, .5 * near, 950, 3); }
   tap() { if (!this.ok) return; this.tone(this.scale(5), this.c.currentTime, .09, .035, 'triangle'); }
+  /* a mark hit, a cone knocked over, and a clutch kick: the engine barks for a moment */
+  mark(near, pan) { if (!this.ok || this.live > 18) return; const t = this.c.currentTime; this.tone(this.scale(9), t, .28, .10 * near, 'triangle', { pan }); this.tone(this.scale(11), t + .07, .34, .08 * near, 'sine', { pan }); }
+  knock(near) { if (!this.ok || this.live > 18) return; const t = this.c.currentTime; this.tone(320, t, .12, .22 * near, 'triangle', { to: 170 }); this.noise(t, .09, .35 * near, 1100, 2); }
+  kick(near) { if (!this.ok || this.live > 18) return; this.noise(this.c.currentTime + .14, .10, .30 * near, 420, 1.6); }
   no() { if (!this.ok) return; this.tone(196, this.c.currentTime, .14, .08, 'triangle', { to: 165 }); }
   ratchet(big) { if (!this.ok) return; const t = this.c.currentTime; for (let i = 0; i < 6; i++) { this.noise(t + i * .055, .035, .5, 1500, 3); this.tone(420, t + i * .055, .03, .05, 'square', { cut: 1400 }); } this.tone(170, t + .38, .2, .22, 'triangle', { to: 90 }); (big ? [0, 2, 4, 5] : [0, 2]).forEach((q, i) => this.tone(this.scale(5 + q), t + .44 + i * .09, 1.1, .07, 'sine', { mod: 2, md: .6 })); }
   go() { if (!this.ok) return; const t = this.c.currentTime; [0, 1, 2].forEach(i => this.tone(this.scale(i === 2 ? 7 : 5), t + i * .16, i === 2 ? .6 : .12, .06, 'triangle')); }
