@@ -14,7 +14,7 @@ function makeWorkers() {
 if(m.k==='practice'){const r=S.practice(m.job,m.tell?(g,s)=>{if(g%4===0)postMessage({id:m.id,prog:g,s})}:null);postMessage({id:m.id,P:r.P.slice(0,m.keep),hist:r.hist,tried:r.tried,dare:r.dare})}
 if(m.k==='lesson')postMessage({id:m.id,r:S.lesson(m.m,g=>{if(g%2===0)postMessage({id:m.id,prog:g})})});
 if(m.k==='gang')postMessage({id:m.id,r:S.gang(m.m)});
-if(m.k==='exam')postMessage({id:m.id,r:{e:S.exam(m)}});
+if(m.k==='exam')postMessage({id:m.id,r:{e:S.average(m)}});
 if(m.k==='pad')postMessage({id:m.id,r:[pad(m.a,m.on),pad(m.b,m.on)]});
 if(m.k==='worth'){const T=S.track(m.course),K=S.fit(m.car,T),f=B=>{let s=0;for(const w of m.w)for(const q of [0,.27,.5,.77]){const d=S.run(w,K,T,B,22,q*T.N|0,9);s+=d.pts}return s},full=f(m.senses),out={};for(const k in m.without)out[k]=f(m.without[k])/Math.max(1,full);postMessage({id:m.id,r:out,full})}}`;
   const mk = on => { try { const w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))); w.onmessage = on; return w; } catch (e) { return null; } };
