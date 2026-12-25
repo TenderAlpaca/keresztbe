@@ -97,13 +97,16 @@ S.think = function (w, D, nh) {
 S.SENSE = { rays: 0, far: 38, eyes: 0, notes: 0, feel: 0, mem: 0, read: 0, nh: 4 };
 
 const LINE = [0, .07, .25, .66];
+/* what a slide is worth by where it is on the road. d: metres left before it's a crash, h: half the road's width.
+   double right at the edge, normal some way off it, half down the middle */
+S.edge = (d, h) => { const n = Math.min(3.5, h * .45); return (1 + clamp((n - d) / (n - .4), 0, 1)) * (1 - .5 * clamp(((d + .85) / h - .55) / .33, 0, 1)); };
 /* one driver in one run */
 S.Driver = class {
   constructor(w, K, T, B, k0, lane, v0) {
     const a = T.C[k0]; this.w = w; this.K = K; this.T = T; this.B = B; this.c = S.newCar(a[0] - T.ty[k0] * (lane || 0), a[1] + T.tx[k0] * (lane || 0), T.hd[k0], v0 || 9);
     this.ia = new Float32Array(NA); this.is = new Float32Array(NS); this.is[0] = 1; this.steer = this.thr = this.hand = 0; this.ma = this.ms = 0; this.ray = new Float32Array(7);
     this.ci = k0; this.laps = 0; this.p0 = k0; this.p = 0; this.best = 0; this.n = 0; this.t = 0; this.out = 0; this.why = ''; this.stall = 0;
-    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0;
+    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9;
   }
   look() {
     const { c, T, B, ray, ia, is } = this, sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, o = c.h + (B.eyes ? be * .8 : 0), far = B.far;
@@ -131,14 +134,17 @@ S.Driver = class {
     // and the whole multiplier are gone, and nothing counts until the next corner
     const zn = T.zone[i], sd = sp > 5 && ab < 1.5 ? be > .17 ? 1 : be < -.17 ? -1 : 0 : 0; if (zn && zn !== this.oz) { this.oz = zn; this.turns = 0; this.zig = false; }
     if (sd && sd !== this.side) { if (this.side && !(zn && sd === -T.zones[zn - 1].s) /* catching it back into the corner is a save */ && ++this.turns > 1) { const l = this.pend / 2; this.pend = l; this.chain = 0; this.zigs++; this.zigLost += l; this.zig = true; this.ev && this.ev('zig', this, l); } this.side = sd; }
+    const s = T.sd(c.x, c.y), gap = s - .85; this.ef = S.edge(gap, C[i][2]);
+    // a near miss: right along the edge, and away from it again in one piece
+    if (dr && gap < .8 && gap > 0 && gap < this.nr) this.nr = gap; else if (this.nr < 9 && gap > 1.3) { this.near = Math.min(this.near, this.nr); this.ev && this.ev('near', this, this.nr); this.nr = 9; }
     if (dr) {
       this.dt += dt; this.cur += dt; if (this.cur > this.long) this.long = this.cur; this.calm = 0; const z = T.zone[i];
       if (z && z === this.zc) this.zt += dt; else { this.zc = z; this.zt = 0; }
       // a link is a new corner, further along the course, held for a moment. wiggling on the straight earns none
       if (z && this.zt > .3 && z !== this.lz || z && T.zones.length === 1 && this.zt > .3 && this.p - this.lp > N * .6) { if (this.lz) { this.chain++; this.links++; this.lk += this.chain; if (this.chain > this.top) this.top = this.chain; this.ev && this.ev('link', this); } this.lz = z; this.lp = this.p; }
-      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9); this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
+      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9) * this.ef; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
     } else { this.cur = 0; this.zt = 0; if ((this.calm += dt) > .6 && (this.pend || this.lz)) this.bank(); }
-    const s = T.sd(c.x, c.y); if (s < .85) { this.stop('wall'); return true; } if (this.stall > 3) { this.stop('stall'); return true; } if (ab > 1.9 && sp > 2) this.spun = 1; return false;
+    if (s < .85) { this.stop('wall'); return true; } if (this.stall > 3) { this.stop('stall'); return true; } if (ab > 1.9 && sp > 2) this.spun = 1; return false;
   }
   bank() { if (this.pend > .5) { this.pts += this.pend; if (this.pend > this.bigBank) this.bigBank = this.pend; this.ev && this.ev('bank', this, this.pend); } this.pend = 0; this.chain = 0; this.lz = 0; }
   stop(why) { this.out = 1; this.why = why; if (why === 'time') { if (this.pend) this.bank(); return; } this.lost = this.pend; this.ev && this.ev('out', this, this.pend); this.pend = 0; }
