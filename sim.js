@@ -275,6 +275,8 @@ S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses
   return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) } };
 };
 /* a rival crew practising: a few generations, then an honest look at what the best of them score alone here */
+/* what a crew really averages on a road, with nothing kept from practice */
+S.exam = function (m) { const T = S.track(m.course), K = S.fit(m.car, T), q = m.w.length > 12 ? 4 : 7; let s = 0; for (const w of m.w) for (let i = 0; i < q; i++) s += S.run(w, K, T, m.senses, m.secs, (i + .35) / q * T.N | 0, 9).pts; return s / q / m.w.length; };
 S.gang = function (m) { const r = S.practice(m.job), T = S.track(m.job.course), K = S.fit(m.job.car, T), n = 8, Q = r.P.slice(0, 5).map(p => { let s = 0; for (let i = 0; i < n; i++) s += S.run(p.w, K, T, m.job.senses, m.secs, i / n * T.N | 0, 9).pts / n; return { p, s }; }).sort((a, b) => b.s - a.s); return { e: Q[0].s, w: Q.map(q => S.enc(q.p.w)), seats: Q.map(q => q.p.seat) }; };
 /* a lesson in chasing. only what they do about the other car can change, so they drive alone exactly as before.
    m: w the pupil, car, senses, course, lead [{w, car, senses}] who drives in front, gens */
