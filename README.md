@@ -9,8 +9,10 @@ An incremental drifting game for the browser, made for phones first. *Keresztbe*
 You never drive. You run the garage, and your drivers are small neural networks that start out knowing nothing. After every run the best brains stay and the others copy them, with small changes. That's all the learning there is.
 
 - **A better part can make you worse.** Parts go straight into the car physics, so grippier tyres on a weak engine simply won't slide. Every part can be tried on a skidpad before you buy it.
+- **They're never satisfied.** One driver is always trying another way: faster, bigger angles, longer chains. If it turns out better, the whole crew learns it.
 - **Ten courses around Hungary**, on tarmac, rain, ice, gravel and cobbles.
 - **Three cars, ten rival crews**, and a lot of people by the road who bet that you can't.
+- **Seasons.** The year ends with a festival. One driver stays as the coach, a part or two stay in the garage, and next year brings snow, fog, rain, heat, or every road backwards.
 - **Seven cameras**, from above to the bonnet.
 
 ## Running it
@@ -31,7 +33,7 @@ Then open http://localhost:8000. The browser needs WebGL 2.
 | --- | --- |
 | `sim.js` | Car physics, courses, brains and evolution. Also runs in the background worker |
 | `courses.js` | The shape of every course |
-| `rules.js` | Parts, prices, goals, bets, rivals, saving |
+| `rules.js` | Parts, prices, goals, bets, rivals, seasons, saving |
 | `rivals.js` | The rivals' brains, trained by the same evolution |
 | `scene.js` | Cars and scenery, built in code |
 | `gl.js` | The WebGL 2 renderer |

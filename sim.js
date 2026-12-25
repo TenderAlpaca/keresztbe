@@ -90,7 +90,7 @@ S.track = function (def) {
   const lim = def.bend || 1 / 48, zones = []; let st = 0; while (st < N && Math.abs(cu[st]) > lim) st++;
   for (let k = 0, on = null; k <= N; k++) { const i = (st + k) % N, s = Math.abs(cu[i]) > lim && k < N ? Math.sign(cu[i]) : 0; if (on && s !== on.s) { if (on.n * u > 9) zones.push(on); on = null; } if (s && !on) on = { a: i, n: 0, s, turn: 0 }; if (on) { on.n++; on.turn += Math.abs(cu[i]) * u; } }
   const Z = zones.filter(z => z.turn > .35); Z.forEach((z, q) => { z.id = q + 1; for (let k = -3; k < z.n + 2; k++) zone[(z.a + k + N) % N] = q + 1; });
-  const T = { def, id: def.id, C, N, len, u, x0, y0, x1: x0 + (w - 1) * CELL, y1: y0 + (h - 1) * CELL, w, h, g, CELL, tx, ty, hd, cu, zone, zones: Z, grip: def.grip || 1, wet: !!def.wet, surf: def.surf || '' };
+  const T = { def, id: def.id, C, N, len, u, x0, y0, x1: x0 + (w - 1) * CELL, y1: y0 + (h - 1) * CELL, w, h, g, CELL, tx, ty, hd, cu, zone, zones: Z, grip: def.grip || 1, wet: !!def.wet, surf: def.surf || '', hot: def.hot || 0 };
   // marks: what the judges want to see in each corner. an outer zone the tail should be in, a cone on the inside to brush past, or both in a long one
   let lk = 'clip'; const M = T.marks = [], off = (i, o) => [C[i][0] - ty[i] * o, C[i][1] + tx[i] * o]; T.mk = new Uint8Array(N); T.nx = new Uint8Array(N);
   Z.forEach((z, q) => { const L = z.n * u, zn = (from, to) => { const a = Math.round(z.a + z.n * from), n = Math.max(4, Math.round(z.n * (to - from))), h = C[(a + (n >> 1)) % N][2], big = h > 11, f0 = big ? -.24 : 1 - clamp(h * .44, 2.5, 4.6) / h, f1 = big ? .3 : 1; M.push({ z: q + 1, k: 'zone', a, n, s: -z.s, f0, f1, len: n * u, t: -z.s * h * (big ? -.06 : f0 + (1 - f0) * .45 - 1 / h) }); }, cl = f => { const i = (Math.round(z.a + z.n * f) + N) % N, h = C[i][2], in0 = h > 11 ? 3.6 : .25, p = off(i, z.s * (h - in0)); M.push({ z: q + 1, k: 'clip', a: i - Math.round(6 / u), n: Math.round(12 / u) + 1, i, s: z.s, x: p[0], y: p[1], h0: in0, t: z.s * (h - 1.85 - in0) }); };
@@ -125,6 +125,9 @@ S.think = function (w, D, nh) {
    ped: they use the clutch and pick their gears, mark: they look for zones and cones, tan: they can follow another car */
 S.SENSE = { rays: 0, far: 38, eyes: 0, notes: 0, feel: 0, mem: 0, read: 0, ped: 0, mark: 0, tan: 0, nh: 4 };
 
+const FADE = 3.2;
+/* what an angle is worth: more is better up to about 45 degrees. beyond that the car isn't sliding along the road any more, it's just turning round */
+const worth = S.worth = ab => ab < .8 ? Math.sin(ab) : Math.max(.08, .717 * (1 - (ab - .8) / .46));
 const LINE = [0, .07, .25, .66];
 /* what a slide is worth by where it is on the road, away from the marks. d: metres left before it's a crash, h: half the road's width */
 S.edge = (d, h) => { const n = Math.min(3.5, h * .45); return (1 + .2 * clamp((n - d) / (n - .4), 0, 1)) * (1 - .3 * clamp(((d + .85) / h - .55) / .33, 0, 1)); };
@@ -143,7 +146,7 @@ S.Driver = class {
     const a = T.C[k0]; this.w = w; this.K = K; this.T = T; this.B = B; this.c = S.newCar(a[0] - T.ty[k0] * (lane || 0), a[1] + T.tx[k0] * (lane || 0), T.hd[k0], v0 || 9);
     this.ia = new Float32Array(NA); this.is = new Float32Array(NS); this.is[0] = 1; this.steer = this.thr = this.hand = 0; this.ma = this.ms = 0; this.ray = new Float32Array(7);
     this.ci = k0; this.laps = 0; this.p0 = k0; this.p = 0; this.best = 0; this.n = 0; this.t = 0; this.out = 0; this.why = ''; this.stall = 0;
-    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9; this.mk = 0; this.fl = 0; this.cg = 9; this.fill = 0; this.clips = 0; this.cones = 0; this.seen = 0; this.good = 0; this.inz = false; this.L = null; this.G = null; this.cf = 1; this.gl = 0; this.gd = 0; this.hc = 0; this.hits = 0;
+    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9; this.mk = 0; this.fl = 0; this.cg = 9; this.fill = 0; this.clips = 0; this.cones = 0; this.seen = 0; this.good = 0; this.inz = false; this.L = null; this.G = null; this.cf = 1; this.gl = 0; this.gd = 0; this.hc = 0; this.hits = 0; this.pk = 0; this.flow = 1; this.slow = false; this.stops = 0; this.stopLost = 0; this.pull = 0;
   }
   look() {
     const { c, T, B, ray, ia, is } = this, sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, o = c.h + (B.eyes ? be * .8 : 0), far = B.far;
@@ -170,6 +173,11 @@ S.Driver = class {
     const pr = (this.p + clamp(((c.x - C[i][0]) * T.tx[i] + (c.y - C[i][1]) * T.ty[i]) / T.u, -.5, .5)) * T.u, gain = pr > this.best ? pr - this.best : 0; if (gain) this.best = pr; this.stall = gain > .02 ? 0 : this.stall + dt; this.laps = this.p / N;
     const sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, ab = Math.abs(be); this.be = be; this.sp = sp; const dr = ab > .21 && ab < 1.36 && sp > 5; this.dr = dr;
     this.fast += gain * sp / 14; if (ab > .15 && sp > 4) this.ang += dt * Math.min(1, Math.sin(Math.min(ab, 1.57)));
+    // speed has to be carried through. pk is how fast they were a moment ago, and it only forgets as quickly as a car slows down when
+    // it's driven properly. scrub off much more than that and the slide earns less and less, come nearly to a stop and half of it is gone
+    this.pull = this.hand && this.K.hand > .05 ? this.pull + dt : Math.max(0, this.pull - dt * 3);
+    this.pk = Math.max(sp, this.pk - FADE * dt); this.flow = clamp((sp / Math.max(6, this.pk) - .5) / .3, 0, 1);
+    if (this.t > 2 && !this.slow && sp < Math.max(6.4, this.pk * .48)) { this.slow = true; this.stops++; if (this.pend || this.lz) { const l = this.pend / 2; this.pend = l; this.chain = 0; this.stopLost += l; if (this.calm > .3) this.bank(); this.ev && this.ev('slow', this, l); } } else if (this.slow && sp > 8) this.slow = false;
     // swinging across once takes you from one corner into the next. doing it again without a new corner is zigzagging: half the slide
     // and the whole multiplier are gone, and nothing counts until the next corner
     const zn = T.zone[i], sd = sp > 5 && ab < 1.5 ? be > .17 ? 1 : be < -.17 ? -1 : 0 : 0; if (zn && zn !== this.oz) { this.oz = zn; this.turns = 0; this.zig = false; }
@@ -187,24 +195,24 @@ S.Driver = class {
       if (z && z === this.zc) this.zt += dt; else { this.zc = z; this.zt = 0; }
       // a link is a new corner, further along the course, held for a moment. wiggling on the straight earns none
       if (z && this.zt > .3 && z !== this.lz || z && T.zones.length === 1 && this.zt > .3 && this.p - this.lp > N * .6) { if (this.lz) { this.chain++; this.links++; this.lk += this.chain; if (this.chain > this.top) this.top = this.chain; this.ev && this.ev('link', this); } this.lz = z; this.lp = this.p; }
-      const q = this.zig ? 0 : gain * Math.sin(ab) * (sp / 9) * this.ef * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
+      const q = this.zig || this.slow ? 0 : this.flow * (this.pull > .55 ? .2 : 1) /* the handbrake starts a slide. dragging it all the way round isn't drifting */ * gain * worth(ab) * (sp / 9) * this.ef * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain));
     } else { this.cur = 0; this.zt = 0; if ((this.calm += dt) > .6 && (this.pend || this.lz)) this.bank(); }
     if (s < .85) { this.stop('wall'); return true; } if (this.stall > 3) { this.stop('stall'); return true; } if (ab > 1.9 && sp > 2) this.spun = 1; return false;
   }
   /* what a mark is worth on top, as if they had slid that many metres more */
-  bonus(v, ab, sp) { if (this.zig || !v || !this.lz && !this.pend) return; const q = v * Math.sin(ab) * (sp / 9) * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain)); }
+  bonus(v, ab, sp) { if (this.zig || !v || !this.lz && !this.pend) return; const q = v * worth(ab) * (sp / 9) * this.cf; this.raw += q; this.pend += q * (1 + .5 * Math.min(12, this.chain)); }
   bank() { if (this.pend > .5) { this.pts += this.pend; if (this.pend > this.bigBank) this.bigBank = this.pend; this.ev && this.ev('bank', this, this.pend); } this.pend = 0; this.chain = 0; this.lz = 0; }
   stop(why) { this.out = 1; this.why = why; if (why === 'time') { if (this.pend) this.bank(); return; } this.lost = this.pend; this.ev && this.ev('out', this, this.pend); this.pend = 0; }
   /* what the coach praises. P: line, angle, speed, points, safe, each 0..3. it is taken literally */
-  praise(P) { const v = LINE[P.line | 0] * this.best + P.angle * this.ang * 7 + P.speed * this.fast * .3 + P.points * ((this.pts + this.lost * (P.safe ? 0 : 1)) * .8 + 26 * (1 - Math.exp(-this.raw / 26)) + 7 * Math.min(40, this.lk) /* linking is what they're here for, so a try that works counts even when it's still worth little, and a longer chain counts more */); return this.out && this.why !== 'time' ? v * (1 - .22 * P.safe) : v; }
+  praise(P) { if (P.of) return P.of(this) * (this.out && this.why !== 'time' ? .5 : 1); if (P.road) return 60 * Math.min(1, this.t / 20) + (this.why === 'time' ? 45 : 0) + .14 * this.best + .12 * (this.pts + this.lost * .5) - 6 * this.stops; /* the way round first: get home, get far, and don't forget how to slide */ const v = LINE[P.line | 0] * this.best + P.angle * this.ang * 7 + P.speed * this.fast * .3 + P.points * ((this.pts + this.lost * (P.safe ? 0 : 1)) * .8 + 26 * (1 - Math.exp(-this.raw / 26)) + 7 * Math.min(40, this.lk) /* linking is what they're here for, so a try that works counts even when it's still worth little, and a longer chain counts more */); const f = P.points ? v / (1 + .4 * this.stops) : v; /* nobody wants to see them stop and start again */ return this.out && this.why !== 'time' ? f * (1 - .22 * P.safe) : f; }
 };
 S.LEARN = { line: 3, angle: 0, speed: 0, points: 0, safe: 1 }; S.SLIDE = { line: 1, angle: 0, speed: 0, points: 3, safe: 3 };
 S.run = function (w, K, T, B, secs, k0, v0, ghost) { const d = new S.Driver(w, K, T, B, k0, 0, v0), n = secs / DT; if (ghost) d.G = ghost; for (let i = 0; i < n; i++) if (!d.tick()) break; if (!d.out) d.stop('time'); return d; };
 /* the car on this course: rain and worn asphalt take grip away, and some tyres mind rain more than others */
 /* what the road is made of: grip, and how sharply the tyres let go. some tyres are made for it */
-const SURF = S.SURF = { dry: { g: 1 }, wet: { g: 1, key: 'wet', heat: .3 }, ice: { g: .40, key: 'ice', cs: 7.5, ce: 1.5, heat: .05 }, gravel: { g: .70, key: 'grav', cs: 5.5, ce: 1.2, heat: .5, k: 'loose' }, stone: { g: .9, key: 'stone', cs: 8 } };
-S.lay = (K, g, name) => { const q = SURF[name], k = Object.assign({}, K); k.muF *= g * q.g * (q.key ? K[q.key + 'F'] || 1 : 1); k.muR *= g * q.g * (q.key ? K[q.key + 'R'] || 1 : 1); if (q.k && K[q.k]) { k.muF *= K[q.k]; k.muR *= K[q.k]; } if (q.heat) k.heat = K.heat * q.heat; if (q.cs) k.cs = q.cs; if (q.ce) k.ce = q.ce; return k; };
-S.fit = (K, T) => { const base = T.surf || (T.wet ? 'wet' : 'dry'), k = S.lay(K, T.grip, base); if (T.under) { k.on = T.kinds.map(n => n === base ? k : S.lay(K, T.grip, n)); } return k; };
+const SURF = S.SURF = { dry: { g: 1 }, wet: { g: 1, key: 'wet', heat: .3 }, ice: { g: .40, key: 'ice', cs: 7.5, ce: 1.5, heat: .05 }, gravel: { g: .70, key: 'grav', cs: 5.5, ce: 1.2, heat: .5, k: 'loose' }, stone: { g: .9, key: 'stone', cs: 8 }, /* packed snow: studs and rain tyres bite, slicks don't */ snow: { g: .58, key: 'snow', cs: 7, ce: 1.4, heat: .05 } };
+S.lay = (K, g, name) => { const q = SURF[name], k = Object.assign({}, K); if (name === 'snow') { const f = v => 1 + ((v || 1) - 1) * .62; K = Object.assign({}, K, { snowF: f(K.iceF), snowR: f(K.iceR) }); } k.muF *= g * q.g * (q.key ? K[q.key + 'F'] || 1 : 1); k.muR *= g * q.g * (q.key ? K[q.key + 'R'] || 1 : 1); if (q.k && K[q.k]) { k.muF *= K[q.k]; k.muR *= K[q.k]; } if (q.heat) k.heat = K.heat * q.heat; if (q.cs) k.cs = q.cs; if (q.ce) k.ce = q.ce; return k; };
+S.fit = (K, T) => { const base = T.surf || (T.wet ? 'wet' : 'dry'), k = S.lay(K, T.grip, base); if (T.hot) k.heat *= T.hot; if (T.under) { k.on = T.kinds.map(n => n === base ? k : S.lay(K, T.grip, n)); } return k; };
 
 /* ---- evolution ----------------------------------------------------------------------- */
 const gs = R => Math.sqrt(-2 * Math.log(R() + 1e-12)) * Math.cos(TAU * R());
@@ -219,12 +227,14 @@ S.child = function (a, b, R, on, wild) {
 /* one generation. P: [{w, s: score, a: age, seat}] in any order, returns the next population, best first */
 S.generation = function (P, K, T, B, praise, R, o) { S.trial(P, K, T, B, praise, R, o); return S.breed(P, o.pop || P.length, B, R, o.wild); };
 /* everybody drives, scores are averaged with what they did before, best first */
+const MEM = 4, LUCK = .12;
 S.trial = function (P, K, T, B, praise, R, o) {
   const st = []; for (let i = 0; i < (o.starts || 2); i++) st.push([R() * T.N | 0, 7 + R() * 5]);
-  for (const p of P) { let s = 0; for (const q of st) s += S.run(p.w, K, T, B, o.secs || 22, q[0], q[1]).praise(praise); s /= st.length; p.s = p.a ? p.s * .5 + s * .5 : s; p.a++; }
-  return P.sort((a, b) => b.s - a.s);
+  for (const p of P) { let s = 0; for (const q of st) s += S.run(p.w, K, T, B, o.secs || 22, q[0], q[1]).praise(praise); s /= st.length; const n = Math.min(MEM, p.a || 0); p.s = n ? (p.s * n + s) / (n + 1) : s; p.a++; }
+  // one lucky lap doesn't make a champion: the fewer times somebody has done it, the less it counts
+  for (const p of P) p.r = p.s - LUCK * Math.abs(p.s) / Math.sqrt(Math.min(MEM + 1, p.a)); return P.sort((a, b) => b.r - a.r);
 };
-S.breed = function (P, pop, B, R, wild) { const on = S.mask(B), k = Math.max(2, Math.round(pop * .16)), m = Math.max(3, Math.round(pop * .34)), Q = P.slice(0, k); while (Q.length < pop) { const a = P[Math.min(R() * m | 0, R() * m | 0)], b = P[R() * m | 0]; Q.push({ w: S.child(a.w, b.w, R, on, wild), s: 0, a: 0, seat: a.seat, id: 0 }); } return Q; };
+S.breed = function (P, pop, B, R, wild) { const on = S.mask(B), k = Math.max(2, Math.round(pop * .16)), m = Math.max(3, Math.round(pop * .34)), Q = P.slice(0, k); while (Q.length < pop) { const a = P[Math.min(R() * m | 0, R() * m | 0)], b = P[R() * m | 0]; const sg = clamp((a.m || 1) * Math.exp(gs(R) * .35), .12, 2); /* how boldly to change is inherited too, so fine work gets finer */ Q.push({ w: S.child(a.w, b.w, R, on, (wild || 1) * sg), s: 0, a: 0, seat: a.seat, id: 0, m: sg }); } return Q; };
 S.exam = function (P, K, T, B, n = 3, secs = 40) { const r = []; for (const p of P.slice(0, n)) for (const f of [0, .2, .4, .6, .8]) r.push(S.run(p.w, K, T, B, secs, f * T.N | 0, 9)); const m = k => r.reduce((a, d) => a + (typeof k === 'function' ? k(d) : d[k]), 0) / r.length; return { pts: m('pts'), drift: m(d => d.dt / d.t), alive: m('t'), links: m('links'), top: Math.max(...r.map(d => d.top)), long: m('long'), laps: m('laps'), hb: m(d => d.hb / d.t), kmh: m(d => d.best / d.t * 3.6) }; };
 
 /* ---- the skidpad: no AI, the same simple driver for every car ---------------------------
@@ -244,12 +254,28 @@ S.flick = function (K) { let s = 0; for (const v of [11, 15]) { const c = S.newC
 /* ---- background practice, run by the worker ------------------------------------------------ */
 S.enc = w => { let s = ''; const q = new Int16Array(w.length); w.forEach((v, i) => q[i] = Math.round(v * 5000)); for (const v of new Uint8Array(q.buffer)) s += String.fromCharCode(v); return btoa(s); };
 S.dec = s => { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const q = new Int16Array(u.buffer), w = new Float32Array(q.length); for (let i = 0; i < q.length; i++) w[i] = q[i] / 5000; return S.grow(w); };
+/* never satisfied. next to the normal practice a small group always tries to do it another way. for a while they are only judged on that one idea,
+   then on the real thing like everybody else, and only then are they compared. better? then the whole crew learns from it. no better? next idea */
+const IDEAS = S.IDEAS = { fast: d => d.fast * 1.1 + (d.pts + d.pend) * .12 - 4 * d.stops, flow: d => d.dt * 5 * (1 - .16 * Math.min(6, d.stops)) + d.best * .12, angle: d => d.ang * 14 + d.best * .08, marks: d => 40 * (d.fill + d.clips) + d.pts * .3, chain: d => 12 * d.lk + 25 * d.top + d.best * .06, wild: null, fresh: null };
+const DARE = 12, HEAD = 16, LIFE = 44;
+S.newTry = function (P, R, on, T, B) { const k = Object.keys(IDEAS).filter(q => q !== 'marks' || T.marks.length), id = k[R() * k.length | 0], a = P[Math.min(R() * P.length | 0, R() * P.length | 0)], Q = []; while (Q.length < DARE) { let w = a.w.slice(); if (id === 'fresh') { const b = S.baby(R); for (const i of on) if (R() < .5) w[i] = w[i] * .4 + b[i] * .6; } for (let j = id === 'wild' || id === 'fresh' ? 4 : 1; j > 0; j--) w = S.child(w, null, R, on, 1.7); Q.push({ w, s: 0, a: 0, seat: a.seat, id: 0 }); } return { id, g: 0, seat: a.seat, P: Q }; };
 S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses, praise, gens, pop
-  const T = S.track(m.course), K = S.fit(m.car, T), R = S.rng(m.seed || 1); let P = m.crew.map(p => ({ w: p.w, s: p.s, a: p.a, seat: p.seat, id: p.id })); P.sort((a, b) => b.s - a.s); const H = []; for (const q of m.memory || []) P.push({ w: q.w, s: 0, a: 0, seat: q.seat, id: 0 }); // brains from the notebook have to prove themselves like everybody else
+  const T = S.track(m.course), K = S.fit(m.car, T), R = S.rng(m.seed || 1); let P = m.crew.map(p => ({ m: p.m || 1, w: p.w, s: p.s, a: p.a, seat: p.seat, id: p.id })); P.sort((a, b) => b.s - a.s); const H = []; for (const q of m.memory || []) P.push({ w: q.w, s: 0, a: 0, seat: q.seat, id: 0 }); // brains from the notebook have to prove themselves like everybody else
   if (P.length < m.pop) { const on = S.mask(m.senses), n = m.crew.length; while (P.length < m.pop) { const a = P[Math.min(R() * n | 0, R() * n | 0)]; P.push({ w: S.child(a.w, P[R() * n | 0].w, R, on, m.wild), s: 0, a: 0, seat: a.seat, id: 0 }); } }
-  for (let g = 0; g < m.gens; g++) { if (g) P = S.breed(P, m.pop, m.senses, R, m.wild); S.trial(P, K, T, m.senses, m.praise, R, { starts: m.starts || 2, secs: m.secs || 22 }); H.push(P[0].s); if (tell) tell(g + 1, P[0].s); }
-  return { P, hist: H };
+  const on = S.mask(m.senses), dare = m.dare ? m.dare.P ? { id: m.dare.id, g: m.dare.g, seat: m.dare.seat, P: m.dare.P.map(w => ({ w, s: 0, a: 0, seat: m.dare.seat, id: 0 })) } : S.newTry(P.slice(0, m.crew.length), R, on, T, m.senses) : null, tried = []; let Y = dare; if (Y) while (Y.P.length < DARE) Y.P.push({ w: S.child(Y.P[R() * Math.min(3, Y.P.length) | 0].w, null, R, on, 1.2), s: 0, a: 0, seat: Y.seat, id: 0 });
+  const o = { starts: m.starts || 2, secs: m.secs || 22 };
+  for (let g = 0; g < m.gens; g++) {
+    if (g) P = S.breed(P, m.pop, m.senses, R, m.wild); S.trial(P, K, T, m.senses, m.praise, R, o); H.push(P[0].s);
+    if (Y) { const f = Y.g < HEAD && IDEAS[Y.id]; if (Y.g === HEAD) for (const p of Y.P) p.a = 0; S.trial(Y.P, K, T, m.senses, f ? { of: f } : m.praise, R, o); Y.g++;
+      if (Y.g >= LIFE || Y.g > HEAD + 6 && Y.g % 6 === 0) { const st = [.08, .25, .42, .58, .75, .92], ex = p => st.reduce((a, q) => a + S.run(p.w, K, T, m.senses, o.secs + 4, q * T.N | 0, 9).praise(m.praise), 0) / st.length, best = L => L.slice(0, 3).map(p => [ex(p), p]).sort((a, b) => b[0] - a[0])[0], a = best(P), b = best(Y.P);
+        if (b[0] > a[0] * 1.02) { tried.push({ id: Y.id, seat: Y.seat, ok: true, by: b[0] / Math.max(1, a[0]) }); const t = Y.P.slice(0, 5); t.forEach((p, i) => { p.s = P[0].s * (1.02 - i * .02); p.a = 1; p.id = 0; }); P = t.concat(P).slice(0, m.pop); Y = S.newTry(P.slice(0, 8), R, on, T, m.senses); } else if (Y.g >= LIFE) { tried.push({ id: Y.id, seat: Y.seat, ok: false, by: b[0] / Math.max(1, a[0]) }); Y = S.newTry(P.slice(0, 8), R, on, T, m.senses); } }
+      else Y.P = S.breed(Y.P, DARE, m.senses, R, Y.g < HEAD ? 1.3 : 1); }
+    if (tell) tell(g + 1, P[0].s);
+  }
+  return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) } };
 };
+/* a rival crew practising: a few generations, then an honest look at what the best of them score alone here */
+S.gang = function (m) { const r = S.practice(m.job), T = S.track(m.job.course), K = S.fit(m.job.car, T), n = 8, Q = r.P.slice(0, 5).map(p => { let s = 0; for (let i = 0; i < n; i++) s += S.run(p.w, K, T, m.job.senses, m.secs, i / n * T.N | 0, 9).pts / n; return { p, s }; }).sort((a, b) => b.s - a.s); return { e: Q[0].s, w: Q.map(q => S.enc(q.p.w)), seats: Q.map(q => q.p.seat) }; };
 /* a lesson in chasing. only what they do about the other car can change, so they drive alone exactly as before.
    m: w the pupil, car, senses, course, lead [{w, car, senses}] who drives in front, gens */
 S.lesson = function (m, tell) {
