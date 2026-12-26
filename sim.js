@@ -326,6 +326,18 @@ S.average = function (m) { const T = S.track(m.course); T.pn = m.pn || null; con
 S.gang = function (m) { const r = S.practice(m.job), T = S.track(m.job.course), K = S.fit(m.job.car, T), n = 8, Q = r.P.slice(0, 5).map(p => { let s = 0; for (let i = 0; i < n; i++) s += S.run(p.w, K, T, m.job.senses, m.secs, i / n * T.N | 0, 9).pts / n; return { p, s }; }).sort((a, b) => b.s - a.s); return { e: Q[0].s, w: Q.map(q => S.enc(q.p.w)), seats: Q.map(q => q.p.seat) }; };
 /* a lesson in chasing. only what they do about the other car can change, so they drive alone exactly as before.
    m: w the pupil, car, senses, course, lead [{w, car, senses}] who drives in front, gens */
+/* only the bits that listen to another car */
+const tans = () => { const on = []; for (const i of [12, 13]) { on.push(OA + i); for (let j = 0; j < NHM; j++) on.push(OH + j * NI + i); } for (const i of [18, 19]) { on.push(OT + i, OB + i, OC + i); for (let j = 0; j < NHM; j++) on.push(OH + j * NI + NA + i); } return on; };
+S.tan = w => { const q = tans(), t = new Float32Array(q.length); q.forEach((i, k) => t[k] = w[i]); return t; };
+S.graft = (w, t) => { const v = w.slice(); if (t) tans().forEach((i, k) => v[i] = t[k]); return v; };
+/* a whole duel without anybody watching, both ways round. a and b: {w, K, B, pn} */
+S.pair = function (a, b, T, k0, secs) {
+  let A = 0, C = 0; const gap = Math.round(10 / T.u), tan = x => Object.assign({}, x, { tan: 1 }); for (const first of [true, false]) {
+    const p = new S.Driver(a.w, a.K, T, first ? a.B : tan(a.B), (k0 + (first ? gap : 0)) % T.N, 0, 9), q = new S.Driver(b.w, b.K, T, first ? tan(b.B) : b.B, (k0 + (first ? 0 : gap)) % T.N, 0, 9), f = first ? p : q, c = first ? q : p; p.pn = a.pn && a.pn.length === T.zones.length * 3 ? a.pn : null; q.pn = null;
+    for (let i = 0; i < secs / DT; i++) { if (f.n % THINK === 0 || !c.L) c.L = f.out ? { out: true } : { x: f.c.x, y: f.c.y, h: f.c.h, vx: f.c.vx, vy: f.c.vy, ci: f.ci, out: false }; if (!p.out && !q.out && Math.abs(p.c.x - q.c.x) < 4.2 && Math.abs(p.c.y - q.c.y) < 4.2) S.touch(p.c, q.c); const x = p.tick(), y = q.tick(); if (!x && !y) break; }
+    for (const d of [p, q]) if (!d.out) d.stop('time'); A += p.pts; C += q.pts; } return A > C ? 1 : 0;
+};
+S.odds = function (m) { const T = S.track(m.course), a = { w: m.w, K: S.fit(m.car, T), B: m.senses, pn: m.pn }, b = { w: m.foe.w, K: S.fit(m.foe.car, T), B: m.foe.senses }; let n = 0; for (let i = 0; i < m.n; i++) n += S.pair(a, b, T, ((i + (m.at || .37)) / m.n * T.N | 0) % T.N, m.secs); return n; };
 S.lesson = function (m, tell) {
   const T = S.track(m.course), K = S.fit(m.car, T), B = Object.assign({}, m.senses, { tan: 1 }), R = S.rng(m.seed || 1), on = [], pop = m.pop || 26, T0 = Object.assign({}, T); T.pn = m.pn || null; const L = m.lead.map(q => ({ w: q.w, T: q.own ? T : T0, K: S.fit(q.car, T), B: q.senses }));
   for (const i of [12, 13]) { on.push(OA + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + i); } for (const i of [18, 19]) { on.push(OT + i, OB + i); if (B.ped) on.push(OC + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + NA + i); }
