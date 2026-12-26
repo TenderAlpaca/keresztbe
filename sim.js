@@ -94,6 +94,8 @@ S.track = function (def) {
   for (let k = 0, on = null; k <= N; k++) { const i = (st + k) % N, s = Math.abs(cu[i]) > lim && k < N ? Math.sign(cu[i]) : 0; if (on && s !== on.s) { if (on.n * u > 9) zones.push(on); on = null; } if (s && !on) on = { a: i, n: 0, s, turn: 0 }; if (on) { on.n++; on.turn += Math.abs(cu[i]) * u; } }
   const Z = zones.filter(z => z.turn > .35); Z.forEach((z, q) => { z.id = q + 1; for (let k = -3; k < z.n + 2; k++) zone[(z.a + k + N) % N] = q + 1; });
   const T = { def, id: def.id, C, N, len, u, x0, y0, x1: x0 + (w - 1) * CELL, y1: y0 + (h - 1) * CELL, w, h, g, CELL, tx, ty, hd, cu, zone, zones: Z, grip: def.grip || 1, wet: !!def.wet, surf: def.surf || '', hot: def.hot || 0 };
+  // which corner this bit of road belongs to, and how many metres are left before it starts
+  T.sec = new Int16Array(N); T.to = new Float32Array(N); for (let i = 0; i < N; i++) for (let k = 0; k < N; k++) { const z = zone[(i + k) % N]; if (z) { T.sec[i] = z; T.to[i] = k * u; break; } }
   // which way the next corner goes, for the last 30 m before it. it can start in the last 10 m of the corner they're in
   T.next = new Int8Array(N); for (let i = 0; i < N; i++) { const o = zone[i]; for (let k = 1; k * u < 30; k++) { const z = zone[(i + k) % N]; if (o && z === o && k * u > 10) break; if (z && z !== o) { T.next[i] = Z[z - 1].s; break; } } }
   // marks: what the judges want to see in each corner. an outer zone the tail should be in, a cone on the inside to brush past, or both in a long one
@@ -118,11 +120,12 @@ Object.assign(S, { NA, NS, NH: NHM, NW, NI, NO, OT, OB, OC, OG, OH, OV });
    plain signals: 0 one 1 speed 2 ray ahead 3-5 rays both sides 6 slide angle 7 wheelspin 8 tyre heat 9 bend now 10 bend ahead 11 points at risk 12 memory 13 grip here 14 grip further on 15 revs 16 gear 17 how soon the next mark comes 18 how close the other car is 19 how far ahead it is */
 /* brains from older versions had fewer signals (13 or 15 plain ones, 11 with a side) and no clutch. what's new starts at zero, so an old brain drives as it did */
 S.grow = o => { if (o.length === NW) return o; const w = new Float32Array(NW), n = o.length === 385 ? 13 : 15, A = 11, m = A + n, cp = (a, b, k) => { for (let i = 0; i < k; i++) w[b + i] = o[a + i] || 0; }; cp(0, 0, A); cp(A, OT, n); cp(A + n, OB, n); for (let j = 0; j < NHM; j++) { const q = A + n * 2 + j * m; cp(q, OH + j * NI, A); cp(q + A, OH + j * NI + NA, n); cp(A + n * 2 + NHM * m + j * 5, OV + j * NO, 5); } return w; };
-S.think = function (w, D, nh) {
+const SAY = [0, 0, 0]; S.think = function (w, D, nh) {
   const a = D.ia, s = D.is, ped = D.B.ped; let st = 0, th = w[OT] * .5, hb = w[OB] * .5 - .6, ck = w[OC] * .5 - .8, gr = w[OG] * .5, ma = 0, ms = 0;
   for (let i = 0; i < NA; i++) st += w[i] * a[i];
   for (let i = 1; i < NS; i++) { const q = s[i]; if (q) { th += w[OT + i] * q; hb += w[OB + i] * q; if (ped) { ck += w[OC + i] * q; gr += w[OG + i] * q; } } }
   for (let j = 0; j < nh; j++) { const o = OH + j * NI, v = OV + j * NO; let x = 0, y = 0; for (let i = 0; i < NA; i++) x += w[o + i] * a[i]; for (let i = 0; i < NS; i++) y += w[o + NA + i] * s[i]; const p = Math.tanh(y + x), q = Math.tanh(y - x), d = p - q, e = p + q; st += w[v] * d; th += w[v + 1] * e; hb += w[v + 2] * e; ma += w[v + 3] * d; ms += w[v + 4] * e; if (ped) { ck += w[v + 5] * e; gr += w[v + 6] * e; } }
+  if (D.pn) { const q = D.say(); st += q[0]; th += q[1]; hb += q[2]; }
   D.steer = Math.tanh(st); D.thr = clamp(Math.tanh(th) + .35, -1, 1); D.hand = Math.tanh(hb) > 0 ? 1 : 0; D.c.ck = ped && ck > 0 ? 1 : 0; D.c.sh = ped ? Math.tanh(gr) : 0;
   if (D.B.mem) { D.ma += (Math.tanh(ma) - D.ma) * .12; D.ms += (Math.tanh(ms) - D.ms) * .12; }
 };
@@ -151,7 +154,7 @@ S.Driver = class {
     const a = T.C[k0]; this.w = w; this.K = K; this.T = T; this.B = B; this.c = S.newCar(a[0] - T.ty[k0] * (lane || 0), a[1] + T.tx[k0] * (lane || 0), T.hd[k0], v0 || 9);
     this.ia = new Float32Array(NA); this.is = new Float32Array(NS); this.is[0] = 1; this.steer = this.thr = this.hand = 0; this.ma = this.ms = 0; this.ray = new Float32Array(7);
     this.ci = k0; this.laps = 0; this.p0 = k0; this.p = 0; this.best = 0; this.n = 0; this.t = 0; this.out = 0; this.why = ''; this.stall = 0;
-    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9; this.mk = 0; this.fl = 0; this.cg = 9; this.fill = 0; this.clips = 0; this.cones = 0; this.seen = 0; this.good = 0; this.inz = false; this.L = null; this.G = null; this.cf = 1; this.gl = 0; this.gd = 0; this.hc = 0; this.hits = 0; this.pk = 0; this.flow = 1; this.slow = false; this.stops = 0; this.stopLost = 0; this.pull = 0; this.cook = 0;
+    this.pts = 0; this.pend = 0; this.chain = 0; this.top = 0; this.links = 0; this.calm = 9; this.dt = 0; this.ang = 0; this.fast = 0; this.long = 0; this.cur = 0; this.lz = 0; this.lp = -1e9; this.zt = 0; this.be = 0; this.dr = false; this.ev = null; this.spun = 0; this.bigBank = 0; this.lost = 0; this.hb = 0; this.raw = 0; this.rub = 0; this.side = 0; this.turns = 0; this.oz = 0; this.zig = false; this.zigs = 0; this.zigLost = 0; this.lk = 0; this.ef = 1; this.nr = 9; this.near = 9; this.mk = 0; this.fl = 0; this.cg = 9; this.fill = 0; this.clips = 0; this.cones = 0; this.seen = 0; this.good = 0; this.inz = false; this.L = null; this.G = null; this.cf = 1; this.gl = 0; this.gd = 0; this.hc = 0; this.hits = 0; this.pk = 0; this.flow = 1; this.slow = false; this.stops = 0; this.stopLost = 0; this.pull = 0; this.cook = 0; this.pn = T.pn || null;
   }
   look() {
     const { c, T, B, ray, ia, is } = this, sp = Math.hypot(c.vx, c.vy), be = sp > 2 ? Math.atan2(c.vy, c.vx) : 0, o = c.h + (B.eyes ? be * .8 : 0), far = B.far;
@@ -166,6 +169,10 @@ S.Driver = class {
     const L = this.L; if (L && !L.out && B.tan) { const q = Math.cos(c.h), w = Math.sin(c.h), dx = L.x - c.x, dy = L.y - c.y, l = dx * q + dy * w, m = dy * q - dx * w, d = Math.hypot(l, m), n = d < 45 ? 1 / (1 + d / 9) : 0; ia[12] = m / (d + 2) * n * 2; ia[13] = clamp(wrap(L.h - c.h), -1.2, 1.2) * n * 1.5; is[18] = n; is[19] = clamp(l / 12, -1, 1.5) * n; } else { ia[12] = ia[13] = is[18] = is[19] = 0; }
     if (B.ped) { is[15] = c.n * 1.4 - .9 + c.eh * .7; /* you can hear it suffer */ is[16] = c.g * .4 - .9; }
   }
+  /* pace notes, three for every corner: how much gas on the way in, when to throw it in, how much gas in the corner. they don't drive,
+     they only lean on what the brain was going to do anyway */
+  say() { const T = this.T, i = this.ci, z = T.sec[i], q = SAY; q[0] = q[1] = q[2] = 0; if (!z) return q; const o = (z - 1) * 3, n = this.pn, m = T.to[i];
+    if (m > 0) { if (m < 32) q[1] = n[o] * 1.1; if (m < 9) { q[0] = n[o + 1] * T.zones[z - 1].s * .5; q[2] = n[o + 1] * .5; } } else q[1] = n[o + 2] * .9; return q; }
   /* one step of 1/160 s; the brain decides every eighth */
   tick() {
     if (this.out) return false; const { c, T } = this;
@@ -231,6 +238,22 @@ S.child = function (a, b, R, on, wild) {
   const w = a.slice(); if (b && R() < .3) for (let i = 0; i < OH; i++) if (R() < .4) w[i] = b[i]; if (b && R() < .15) { const j = R() * NHM | 0; for (let i = 0; i < NI; i++) w[OH + j * NI + i] = b[OH + j * NI + i]; for (let i = 0; i < NO; i++) w[OV + j * NO + i] = b[OV + j * NO + i]; }
   const s = (R() < .5 ? .15 : R() < .8 ? .4 : .9) * (wild || 1), p = (R() < .5 ? 4 : 14) / on.length; let any = 0; for (const i of on) if (R() < p) { w[i] = clamp(w[i] + gs(R) * s, -6, 6); any = 1; } if (!any) { const i = on[R() * on.length | 0]; w[i] = clamp(w[i] + gs(R) * s, -6, 6); } return w;
 };
+/* learning the notes for a road, one corner at a time: stop the clock just before it, and drive the same few seconds again and again,
+   with a note changed and without. only what's better in most of the tries gets written down. notes: 3 a corner, -1..1 */
+S.copy = d => { const e = Object.assign(Object.create(Object.getPrototypeOf(d)), d); e.c = Object.assign({}, d.c); for (const k of ['ia', 'is', 'ray']) e[k] = d[k].slice(); e.ev = null; return e; };
+S.study = function (ws, K, T, B, pn, R, o) {
+  const Z = T.zones.length, n = pn ? pn.slice() : new Float32Array(Z * 3), said = []; if (!Z) return { n, said };
+  // moments: the last 34 m before each corner, from real laps with the notes so far
+  const M = Array.from({ length: Z }, () => []), order = []; let raw = 0, time = 0;
+  for (let i = 0; i < o.laps; i++) { const wi = i % ws.length, d = new S.Driver(ws[wi], K, T, B, R() * T.N | 0, 0, 7 + R() * 5); d.pn = n; d.wi = wi; let was = 0; for (let t = 0; t < o.secs / DT; t++) { if (d.n % THINK === 0) { const z = T.sec[d.ci], to = T.to[d.ci]; if (z !== was && to < 34) { was = z; if (d.t > .8 && M[z - 1].length < o.snaps) M[z - 1].push(S.copy(d)); } } if (!d.tick()) break; } raw += d.raw; time += d.t; }
+  const rate = raw / Math.max(1, time), end = (d0, pn) => { const d = S.copy(d0); d.pn = pn; const a = d.raw, z0 = T.sec[d.ci]; let far = 0; for (let t = 0; t < o.look / DT; t++) { if (!d.tick()) break; if (T.sec[d.ci] !== z0 && T.to[d.ci] <= 0 && ++far > (o.after || .8) / DT) break; } const dead = d.out && d.why !== 'time'; return { v: d.raw - a - (dead ? rate * o.pain + (d0.pend + d.raw - a) * .5 : 0) - (o.haste || 0) * rate * (d.t - d0.t), dead }; };
+  for (let z = 0; z < Z; z++) order.push(z); for (let z = 0; z < Z; z++) order[z] = [R() - (o.focus && o.focus.includes(z + 1) ? 1 : 0), z]; order.sort((a, b) => a[0] - b[0]);
+  for (const [, z] of order.slice(0, o.corners || Z)) { const L = M[z]; if (L.length < 4) continue; const base = L.map(d => end(d, n)); let best = null;
+    const tryk = R() * 3 | 0, C = []; for (let k = 0; k < 3; k++) { if (k === tryk) C.push([k, 1], [k, -1]); else if (n[z * 3 + k]) C.push([k, 0]); }
+    for (const [k, sg] of C) { const q = n.slice(), i = z * 3 + k; q[i] = sg ? clamp(q[i] + sg * o.step, -1, 1) : 0; if (q[i] === n[i]) continue; /* crossing one out is easier than writing one: they get better, and old notes get in the way */ const rub = Math.abs(q[i]) < Math.abs(n[i]); const df = L.map((d, j) => { const e = end(d, q); return { d: e.v - base[j].v, s: base[j].dead - e.dead, w: d.wi }; }), m = df.reduce((a, x) => a + x.d, 0) / df.length, se = Math.sqrt(df.reduce((a, x) => a + (x.d - m) * (x.d - m), 0) / df.length / df.length) + 1e-6, sc = m / se; if ((rub ? sc > -.2 : m > 0 && sc > o.sure) && (!best || m > best.m)) best = { m, k, sg, v: q[i], s: df.reduce((a, x) => a + x.s, 0) / df.length, w: df.reduce((a, x) => x.d > a.d ? x : a).w }; }
+    if (best) { n[z * 3 + best.k] = best.v; said.push({ z: z + 1, k: best.k, v: best.v, up: best.sg, s: best.s, w: best.w }); } }
+  return { n, said };
+};
 /* one generation. P: [{w, s: score, a: age, seat}] in any order, returns the next population, best first */
 S.generation = function (P, K, T, B, praise, R, o) { S.trial(P, K, T, B, praise, R, o); return S.breed(P, o.pop || P.length, B, R, o.wild); };
 /* everybody drives, scores are averaged with what they did before, best first */
@@ -274,11 +297,11 @@ const IDEAS = S.IDEAS = { fast: d => d.fast * 1.1 + (d.pts + d.pend) * .12 - 4 *
 const DARE = 12, HEAD = 16, LIFE = 44;
 S.newTry = function (P, R, on, T, B) { const k = Object.keys(IDEAS).filter(q => q !== 'marks' || T.marks.length), id = k[R() * k.length | 0], a = P[Math.min(R() * P.length | 0, R() * P.length | 0)], Q = []; while (Q.length < DARE) { let w = a.w.slice(); if (id === 'fresh') { const b = S.baby(R); for (const i of on) if (R() < .5) w[i] = w[i] * .4 + b[i] * .6; } for (let j = id === 'wild' || id === 'fresh' ? 4 : 1; j > 0; j--) w = S.child(w, null, R, on, 1.7); Q.push({ w, s: 0, a: 0, seat: a.seat, id: 0 }); } return { id, g: 0, seat: a.seat, P: Q }; };
 S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses, praise, gens, pop
-  const T = S.track(m.course), K = S.fit(m.car, T), R = S.rng(m.seed || 1); let P = m.crew.map(p => ({ m: p.m || 1, w: p.w, s: p.s, a: p.a, seat: p.seat, id: p.id })); P.sort((a, b) => b.s - a.s); const H = []; for (const q of m.memory || []) P.push({ w: q.w, s: 0, a: 0, seat: q.seat, id: 0 }); // brains from the notebook have to prove themselves like everybody else
+  const T = S.track(m.course), K = S.fit(m.car, T), R = S.rng(m.seed || 1); T.pn = m.pn ? Float32Array.from(m.pn) : null; let P = m.crew.map(p => ({ m: p.m || 1, w: p.w, s: p.s, a: p.a, seat: p.seat, id: p.id })); P.sort((a, b) => b.s - a.s); const H = []; for (const q of m.memory || []) P.push({ w: q.w, s: 0, a: 0, seat: q.seat, id: 0 }); // brains from the notebook have to prove themselves like everybody else
   if (P.length < m.pop) { const on = S.mask(m.senses), n = m.crew.length; while (P.length < m.pop) { const a = P[Math.min(R() * n | 0, R() * n | 0)]; P.push({ w: S.child(a.w, P[R() * n | 0].w, R, on, m.wild), s: 0, a: 0, seat: a.seat, id: 0 }); } }
   const on = S.mask(m.senses), dare = m.dare ? m.dare.P ? { id: m.dare.id, g: m.dare.g, seat: m.dare.seat, P: m.dare.P.map(w => ({ w, s: 0, a: 0, seat: m.dare.seat, id: 0 })) } : S.newTry(P.slice(0, m.crew.length), R, on, T, m.senses) : null, tried = []; let Y = dare; if (Y) while (Y.P.length < DARE) Y.P.push({ w: S.child(Y.P[R() * Math.min(3, Y.P.length) | 0].w, null, R, on, 1.2), s: 0, a: 0, seat: Y.seat, id: 0 });
   const o = { starts: m.starts || 2, secs: m.secs || 22 };
-  const L = (m.roads || []).map(q => { const t = q.course === m.course ? T : S.track(q.course); return { T: t, K: S.fit(q.car, t) }; }); let A = L.length ? (m.hands || []).map(w => ({ w, s: 0, a: 0, seat: 0, id: 0 })) : null;
+  const L = (m.roads || []).map(q => { const t = q.course === m.course ? Object.assign({}, T, { pn: null }) : S.track(q.course); return { T: t, K: S.fit(q.car, t) }; }); let A = L.length ? (m.hands || []).map(w => ({ w, s: 0, a: 0, seat: 0, id: 0 })) : null;
   if (A) { const first = !A.length; for (const p of P.slice(0, first ? 8 : 2)) A.push({ w: p.w.slice(), s: 0, a: 0, seat: 0, id: 0 }); const n = A.length; while (A.length < HANDS) A.push({ w: S.child(A[R() * n | 0].w, A[R() * n | 0].w, R, on, 1), s: 0, a: 0, seat: 0, id: 0 }); }
   for (let g = 0; g < m.gens; g++) {
     if (g) P = S.breed(P, m.pop, m.senses, R, m.wild); S.trial(P, K, T, m.senses, m.praise, R, o); H.push(P[0].s);
@@ -289,20 +312,24 @@ S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses
     if (A) { if (g) A = S.breed(A, HANDS, m.senses, R, 1); S.handRound(A, L, m.senses, m.praise, R, o.secs); }
     if (tell) tell(g + 1, P[0].s);
   }
+  // and the notes: a few corners a round, first the ones somebody just crashed in
+  let pace = null; if (m.study) { let n = T.pn; const said = [], ws = P.slice(0, 8); for (let i = 0; i < m.study; i++) { const old = n, q = S.study(ws.map(p => p.w), K, T, m.senses, n, R, { laps: 14, secs: 24, snaps: 16, look: 11, after: 3, pain: 12, step: .5, sure: 1.2, corners: Math.min(4, 1 + (m.focus || []).length), focus: m.focus }); if (!q.said.length) continue;
+      // and then whole laps, with the old notes and with the new ones. only if that's no worse it stays
+      let a = 0, b = 0; for (let j = 0; j < 12; j++) { const w = ws[j % ws.length].w, k0 = (j + R()) / 12 * T.N | 0; T.pn = old; a += S.run(w, K, T, m.senses, 26, k0, 9).praise(m.praise); T.pn = q.n; b += S.run(w, K, T, m.senses, 26, k0, 9).praise(m.praise); } T.pn = n = b >= a ? q.n : old; if (b < a) continue; for (const x of q.said) said.push(Object.assign(x, { seat: ws[x.w].seat })); } pace = { n: n ? Array.from(n) : [], said }; }
   // how good are the hands? a few tries on roads nobody has practised on
   let knack = null; if (A && m.strange) { let n = 0, h = 0; for (const q of m.strange) { const t = S.track(q.course), k = S.fit(q.car, t); for (const p of A.slice(0, 2)) for (const f of [.2, .7]) { n++; h += S.run(p.w, k, t, m.senses, o.secs, f * t.N | 0, 9).why === 'time'; } } knack = h / n; }
-  return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) }, hands: A && A.slice(0, 5).map(p => p.w), knack };
+  return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) }, hands: A && A.slice(0, 5).map(p => p.w), knack, pace };
 };
 /* a rival crew practising: a few generations, then an honest look at what the best of them score alone here */
 /* what a crew really averages on a road, with nothing kept from practice */
-S.average = function (m) { const T = S.track(m.course), K = S.fit(m.car, T), q = m.w.length > 12 ? 4 : 7; let s = 0; for (const w of m.w) for (let i = 0; i < q; i++) s += S.run(w, K, T, m.senses, m.secs, (i + .35) / q * T.N | 0, 9).pts; return s / q / m.w.length; };
+S.average = function (m) { const T = S.track(m.course); T.pn = m.pn || null; const K = S.fit(m.car, T), q = m.w.length > 12 ? 4 : 7; let s = 0; for (const w of m.w) for (let i = 0; i < q; i++) s += S.run(w, K, T, m.senses, m.secs, (i + .35) / q * T.N | 0, 9).pts; return s / q / m.w.length; };
 S.gang = function (m) { const r = S.practice(m.job), T = S.track(m.job.course), K = S.fit(m.job.car, T), n = 8, Q = r.P.slice(0, 5).map(p => { let s = 0; for (let i = 0; i < n; i++) s += S.run(p.w, K, T, m.job.senses, m.secs, i / n * T.N | 0, 9).pts / n; return { p, s }; }).sort((a, b) => b.s - a.s); return { e: Q[0].s, w: Q.map(q => S.enc(q.p.w)), seats: Q.map(q => q.p.seat) }; };
 /* a lesson in chasing. only what they do about the other car can change, so they drive alone exactly as before.
    m: w the pupil, car, senses, course, lead [{w, car, senses}] who drives in front, gens */
 S.lesson = function (m, tell) {
-  const T = S.track(m.course), K = S.fit(m.car, T), B = Object.assign({}, m.senses, { tan: 1 }), R = S.rng(m.seed || 1), on = [], pop = m.pop || 26, L = m.lead.map(q => ({ w: q.w, K: S.fit(q.car, T), B: q.senses }));
+  const T = S.track(m.course), K = S.fit(m.car, T), B = Object.assign({}, m.senses, { tan: 1 }), R = S.rng(m.seed || 1), on = [], pop = m.pop || 26, T0 = Object.assign({}, T); T.pn = m.pn || null; const L = m.lead.map(q => ({ w: q.w, T: q.own ? T : T0, K: S.fit(q.car, T), B: q.senses }));
   for (const i of [12, 13]) { on.push(OA + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + i); } for (const i of [18, 19]) { on.push(OT + i, OB + i); if (B.ped) on.push(OC + i); for (let j = 0; j < B.nh; j++) on.push(OH + j * NI + NA + i); }
-  const behind = (w, q) => S.run(w, K, T, B, 22, q[0], q[1], q[2]), start = (k, at, v, gap) => [at, v, S.ghost(L[k].w, L[k].K, T, L[k].B, (at + Math.round(gap / T.u)) % T.N, v, 22)];
+  const behind = (w, q) => S.run(w, K, T, B, 22, q[0], q[1], q[2]), start = (k, at, v, gap) => [at, v, S.ghost(L[k].w, L[k].K, L[k].T, L[k].B, (at + Math.round(gap / T.u)) % T.N, v, 22)];
   const test = []; for (let i = 0; i < 6; i++) test.push(start(i % L.length, (i + .5) / 6 * T.N | 0, 9, 9)); const exam = w => { let c = 0, v = 0; for (const q of test) { const d = behind(w, q); c += d.gl / Math.max(1, d.gd) / 6; v += d.praise(S.SLIDE) / 6; } return [v, c]; };
   let P = [{ w: m.w, s: 0, a: 0 }], best = exam(m.w), w0 = m.w; const was = best[1]; while (P.length < pop) P.push({ w: S.child(m.w, null, R, on, 1.4), s: 0, a: 0 });
   for (let g = 1; g <= m.gens; g++) { const st = [0, 1, 2].map(() => start(R() * L.length | 0, R() * T.N | 0, 8 + R() * 3, 7 + R() * 5)); for (const p of P) { let s = 0; for (const q of st) s += behind(p.w, q).praise(S.SLIDE) / 3; p.s = p.a ? p.s * .5 + s * .5 : s; p.a++; } P.sort((a, b) => b.s - a.s); if (g % 4 === 0 || g === m.gens) for (const p of P.slice(0, 2)) { const e = exam(p.w); if (e[0] > best[0]) { best = e; w0 = p.w; } } const Q = P.slice(0, 5); while (Q.length < pop) { const a = P[Math.min(R() * 9 | 0, R() * 9 | 0)]; Q.push({ w: S.child(a.w, null, R, on, 1), s: 0, a: 0 }); } P = Q; if (tell) tell(g); }
