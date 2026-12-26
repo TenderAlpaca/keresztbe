@@ -177,7 +177,7 @@ class Game {
   taught(w) { const c = this.coach; if (c) for (let i = 0; i < w.length; i++) w[i] = w[i] * .67 + c.w[i] * .33; return w; }
   car(sw) { return carOf(sw ? Object.assign({}, this.fit, sw) : this.fit, this.adj); }
   senses() { const B = sensesOf(this.lv); if (this.def.fog) B.far *= .6; return B; }
-  get gens() { return PRAC[this.lv.prac]; } get def() { return this.defOf(this.course); } defOf(k) { const c = this._d || (this._d = {}), id = k + ':' + this.tw.join(); return c[id] || (c[id] = defOf(k, this.tw)); } get secs() { return [24, 26, 30, 30, 32, 34, 34, 34, 36, 40, 30][this.course]; }
+  get gens() { return PRAC[this.lv.prac]; } get def() { return this.defOf(this.course); } defOf(k) { const c = this._d || (this._d = {}), id = k + ':' + this.tw.join(); return c[id] || (c[id] = defOf(k, this.tw)); } get secs() { if (!this.course && this.tw.includes('winter')) return 36; /* a lap on snow takes longer than an ordinary run */ return [24, 26, 30, 30, 32, 34, 34, 34, 36, 40, 30][this.course]; }
   earn(pts) { const v = pts * this.def.pay; this.money += v; this.total += v; return v; }
   rename(seat, n) { n = clean(n); if (!n || n === this.dfl(seat)) delete this.names[seat]; else this.names[seat] = n; return this.crew[seat].name = this.names[seat] || this.dfl(seat); }
   /* rear tyres are used up by sliding. what a run costs: the rubber they really left on the road, times the price of that tyre. never more than half of what the run earned */
