@@ -241,6 +241,13 @@ S.trial = function (P, K, T, B, praise, R, o) {
   // one lucky lap doesn't make a champion: the fewer times somebody has done it, the less it counts
   for (const p of P) p.r = p.s - LUCK * Math.abs(p.s) / Math.sqrt(Math.min(MEM + 1, p.a)); return P.sort((a, b) => b.r - a.r);
 };
+/* the hands: what a driver can do on any road. a small group that never gets to settle down on one of them. every round is on two roads,
+   out of the ones they know and some that only look like them, and every road counts the same */
+const HANDS = 14; S.handRound = function (H, L, B, praise, R, secs) {
+  const t = []; for (let i = 0; i < 2; i++) { const q = L[R() * L.length | 0]; t.push([q, R() * q.T.N | 0, 7 + R() * 5]); } const V = H.map(() => 0);
+  for (const [q, k0, v0] of t) { const W = H.map(p => { const d = S.run(p.w, q.K, q.T, B, secs, k0, v0); return [d.praise(praise), d.why === 'time' ? .25 : 0]; }), s = W.map(x => x[0]).sort((a, b) => b - a), m = Math.max(4, (s[0] + s[1] + s[2]) / 3); q.top = q.top ? q.top * .8 + m * .2 : m; W.forEach((x, i) => V[i] += Math.min(1.6, x[0] / q.top) + x[1]); }
+  H.forEach((p, i) => { const s = V[i] * 50, n = Math.min(6, p.a); p.s = n ? (p.s * n + s) / (n + 1) : s; p.a++; }); for (const p of H) p.r = p.s - .2 * Math.abs(p.s) / Math.sqrt(Math.min(7, p.a)); return H.sort((a, b) => b.r - a.r);
+};
 S.breed = function (P, pop, B, R, wild) { const on = S.mask(B), k = Math.max(2, Math.round(pop * .16)), m = Math.max(3, Math.round(pop * .34)), Q = P.slice(0, k); while (Q.length < pop) { const a = P[Math.min(R() * m | 0, R() * m | 0)], b = P[R() * m | 0]; const sg = clamp((a.m || 1) * Math.exp(gs(R) * .35), .12, 2); /* how boldly to change is inherited too, so fine work gets finer */ Q.push({ w: S.child(a.w, b.w, R, on, (wild || 1) * sg), s: 0, a: 0, seat: a.seat, id: 0, m: sg }); } return Q; };
 S.exam = function (P, K, T, B, n = 3, secs = 40) { const r = []; for (const p of P.slice(0, n)) for (const f of [0, .2, .4, .6, .8]) r.push(S.run(p.w, K, T, B, secs, f * T.N | 0, 9)); const m = k => r.reduce((a, d) => a + (typeof k === 'function' ? k(d) : d[k]), 0) / r.length; return { pts: m('pts'), drift: m(d => d.dt / d.t), alive: m('t'), links: m('links'), top: Math.max(...r.map(d => d.top)), long: m('long'), laps: m('laps'), hb: m(d => d.hb / d.t), kmh: m(d => d.best / d.t * 3.6) }; };
 
@@ -271,15 +278,20 @@ S.practice = function (m, tell) { // m: crew [{w,s,a,seat}], car, course, senses
   if (P.length < m.pop) { const on = S.mask(m.senses), n = m.crew.length; while (P.length < m.pop) { const a = P[Math.min(R() * n | 0, R() * n | 0)]; P.push({ w: S.child(a.w, P[R() * n | 0].w, R, on, m.wild), s: 0, a: 0, seat: a.seat, id: 0 }); } }
   const on = S.mask(m.senses), dare = m.dare ? m.dare.P ? { id: m.dare.id, g: m.dare.g, seat: m.dare.seat, P: m.dare.P.map(w => ({ w, s: 0, a: 0, seat: m.dare.seat, id: 0 })) } : S.newTry(P.slice(0, m.crew.length), R, on, T, m.senses) : null, tried = []; let Y = dare; if (Y) while (Y.P.length < DARE) Y.P.push({ w: S.child(Y.P[R() * Math.min(3, Y.P.length) | 0].w, null, R, on, 1.2), s: 0, a: 0, seat: Y.seat, id: 0 });
   const o = { starts: m.starts || 2, secs: m.secs || 22 };
+  const L = (m.roads || []).map(q => { const t = q.course === m.course ? T : S.track(q.course); return { T: t, K: S.fit(q.car, t) }; }); let A = L.length ? (m.hands || []).map(w => ({ w, s: 0, a: 0, seat: 0, id: 0 })) : null;
+  if (A) { const first = !A.length; for (const p of P.slice(0, first ? 8 : 2)) A.push({ w: p.w.slice(), s: 0, a: 0, seat: 0, id: 0 }); const n = A.length; while (A.length < HANDS) A.push({ w: S.child(A[R() * n | 0].w, A[R() * n | 0].w, R, on, 1), s: 0, a: 0, seat: 0, id: 0 }); }
   for (let g = 0; g < m.gens; g++) {
     if (g) P = S.breed(P, m.pop, m.senses, R, m.wild); S.trial(P, K, T, m.senses, m.praise, R, o); H.push(P[0].s);
     if (Y) { const f = Y.g < HEAD && IDEAS[Y.id]; if (Y.g === HEAD) for (const p of Y.P) p.a = 0; S.trial(Y.P, K, T, m.senses, f ? { of: f } : m.praise, R, o); Y.g++;
       if (Y.g >= LIFE || Y.g > HEAD + 6 && Y.g % 6 === 0) { const st = [.08, .25, .42, .58, .75, .92], ex = p => st.reduce((a, q) => a + S.run(p.w, K, T, m.senses, o.secs + 4, q * T.N | 0, 9).praise(m.praise), 0) / st.length, best = L => L.slice(0, 3).map(p => [ex(p), p]).sort((a, b) => b[0] - a[0])[0], a = best(P), b = best(Y.P);
         if (b[0] > a[0] * 1.02) { tried.push({ id: Y.id, seat: Y.seat, ok: true, by: b[0] / Math.max(1, a[0]) }); const t = Y.P.slice(0, 5); t.forEach((p, i) => { p.s = P[0].s * (1.02 - i * .02); p.a = 1; p.id = 0; }); P = t.concat(P).slice(0, m.pop); Y = S.newTry(P.slice(0, 8), R, on, T, m.senses); } else if (Y.g >= LIFE) { tried.push({ id: Y.id, seat: Y.seat, ok: false, by: b[0] / Math.max(1, a[0]) }); Y = S.newTry(P.slice(0, 8), R, on, T, m.senses); } }
       else Y.P = S.breed(Y.P, DARE, m.senses, R, Y.g < HEAD ? 1.3 : 1); }
+    if (A) { if (g) A = S.breed(A, HANDS, m.senses, R, 1); S.handRound(A, L, m.senses, m.praise, R, o.secs); }
     if (tell) tell(g + 1, P[0].s);
   }
-  return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) } };
+  // how good are the hands? a few tries on roads nobody has practised on
+  let knack = null; if (A && m.strange) { let n = 0, h = 0; for (const q of m.strange) { const t = S.track(q.course), k = S.fit(q.car, t); for (const p of A.slice(0, 2)) for (const f of [.2, .7]) { n++; h += S.run(p.w, k, t, m.senses, o.secs, f * t.N | 0, 9).why === 'time'; } } knack = h / n; }
+  return { P, hist: H, tried, dare: Y && { id: Y.id, g: Y.g, seat: Y.seat, P: Y.P.slice(0, 4).map(p => p.w) }, hands: A && A.slice(0, 5).map(p => p.w), knack };
 };
 /* a rival crew practising: a few generations, then an honest look at what the best of them score alone here */
 /* what a crew really averages on a road, with nothing kept from practice */

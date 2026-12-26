@@ -11,7 +11,7 @@ const rate = { a: 0, t: 0 };
 /* ---- workers: built from the code already on the page, so nothing else has to load ------------ */
 function makeWorkers() {
   const src = `const S=${S.source()}();${L.pad.toString()}\n${L.push.toString()}\nonmessage=e=>{const m=e.data;
-if(m.k==='practice'){const r=S.practice(m.job,m.tell?(g,s)=>{if(g%4===0)postMessage({id:m.id,prog:g,s})}:null);postMessage({id:m.id,P:r.P.slice(0,m.keep),hist:r.hist,tried:r.tried,dare:r.dare})}
+if(m.k==='practice'){const r=S.practice(m.job,m.tell?(g,s)=>{if(g%4===0)postMessage({id:m.id,prog:g,s})}:null);postMessage({id:m.id,P:r.P.slice(0,m.keep),hist:r.hist,tried:r.tried,dare:r.dare,hands:r.hands,knack:r.knack})}
 if(m.k==='lesson')postMessage({id:m.id,r:S.lesson(m.m,g=>{if(g%2===0)postMessage({id:m.id,prog:g})})});
 if(m.k==='gang')postMessage({id:m.id,r:S.gang(m.m)});
 if(m.k==='exam')postMessage({id:m.id,r:{e:S.average(m)}});
@@ -27,12 +27,12 @@ const askLab = (m, f) => { if (!lab) return f(m.k === 'pad' ? [L.pad(m.a, m.on),
 const setup = () => where() + JSON.stringify([G.fit, G.adj, G.lv, G.praise, G.crew.length]);
 function owe(n) { if (!worker || n < 1) return; if (due && due.G !== G) due = null; if (due) { due.n += n - due.left; due.left = n; if (!due.busy) caughtUp(); return; } pend = null; ready = null; due = { G, n, left: n, road: 0, ideas: [], was: null, moved: false }; begin(); }
 const exam = w => new Promise(f => lab ? askLab({ k: 'exam', w, car: G.car(), course: G.def, senses: G.senses(), secs: G.secs }, r => f(r && r.e !== undefined ? r.e : null)) : f(null));
-function begin() { const u = due; u.sig = setup(); u.P = u.dare = null; if (!u.old) { u.old = G.crew.map(c => ({ w: c.w.slice(), s: c.s, a: c.a, seat: c.seat, id: 0, m: c.m })); exam(u.old.map(c => c.w)).then(e => { u.was = e; }); } else u.moved = true; caughtUp(); }
-function caughtUp() { const u = due; if (u.left < 1) return finish(); const j = G.job(); j.gens = Math.min(12, u.left); if (u.P) { j.crew = u.P; j.memory = null; j.wild = 1; if (j.dare && u.dare) j.dare = u.dare; } u.g = j.gens; u.busy = true; u.id = ++jobId; worker.postMessage({ k: 'practice', id: u.id, job: j, keep: 24 }); }
+function begin() { const u = due; u.sig = setup(); u.P = u.dare = u.hands = null; if (!u.old) { u.old = G.crew.map(c => ({ w: c.w.slice(), s: c.s, a: c.a, seat: c.seat, id: 0, m: c.m })); exam(u.old.map(c => c.w)).then(e => { u.was = e; }); } else u.moved = true; caughtUp(); }
+function caughtUp() { const u = due; if (u.left < 1) return finish(); const j = G.job(); j.gens = Math.min(12, u.left); if (u.P) { j.crew = u.P; j.memory = null; j.wild = 1; if (j.dare && u.dare) j.dare = u.dare; if (u.hands) j.hands = u.hands; } u.g = j.gens; u.busy = true; u.id = ++jobId; worker.postMessage({ k: 'practice', id: u.id, job: j, keep: 24 }); }
 function caught(m) {
-  const u = due; u.busy = false; if (u.G !== G) { due = null; return; } u.P = m.P; u.dare = m.dare; u.left -= u.g; for (const t of m.tried || []) if (t.ok) u.ideas.push({ id: t.id, who: (G.crew[t.seat] || G.crew[0]).name, by: Math.round((t.by - 1) * 100) });
+  const u = due; u.busy = false; if (u.G !== G) { due = null; return; } u.P = m.P; u.dare = m.dare; u.hands = m.hands; u.left -= u.g; for (const t of m.tried || []) if (t.ok) u.ideas.push({ id: t.id, who: (G.crew[t.seat] || G.crew[0]).name, by: Math.round((t.by - 1) * 100) });
   if (G.road.on && G.praise.points > 0 && (u.road += u.g) >= 48) { G.road.on = 0; G.road.at = G.run; G.road.h = []; for (const p of u.P) p.a = 0; }
-  ready = { P: m.P.map(p => Object.assign({}, p)), dare: m.dare, tried: (ready && ready.tried || []).concat(m.tried || []), n: (ready && ready.n || 0) + u.g }; ui.awayTick(u.n - u.left, u.n); caughtUp();
+  ready = { P: m.P.map(p => Object.assign({}, p)), dare: m.dare, hands: m.hands, knack: m.knack, tried: (ready && ready.tried || []).concat(m.tried || []), n: (ready && ready.n || 0) + u.g }; ui.awayTick(u.n - u.left, u.n); caughtUp();
 }
 /* did it help? if they really drive worse than before, they keep the brains they had */
 function finish() {
