@@ -61,9 +61,10 @@ let outT = 0; function hop(dt) {
   const d = run.D[cam.lead]; if (!d || !d.out || d.why === 'time' || run.over || rep || menu || cam.free || opt.view !== 'one' || cam.stay === d) { outT = 0; return; } if ((outT += dt) < 1.2) return; outT = 0;
   let b = null, q = 1e9; for (const e of run.D) if (!e.out) { const l = Math.hypot(e.c.x - d.c.x, e.c.y - d.c.y); if (l < q) { q = l; b = e; } } if (!b) return; if (cam.home === null) cam.home = cam.lead; cam.lead = b.k; cam.rush = 1.1; if (cam.low || q > 90) { cam.set = false; post = null; } ui.watching();
 }
+const carKey = () => G.course + JSON.stringify(G.fit); let peekT = 0; function peek() { if (run && !run.done && !duel && !menu && run.key === carKey()) G.peek({ D: run.D.slice(0, G.crew.length), fast: run.fast }); }
 function newRun(why) {
   take(); if (duel && duel.over) endDuel(); if (cam.home !== null) { cam.lead = cam.home; cam.home = null; if (cam.low) cam.set = false; } cam.stay = null; outT = 0; downs.fill(0); if (duel) return duelRun(why);
-  K = S.fit(G.car(), T); B = G.senses(); const N = T.N, k0 = G.course === 0 && G.run < 3 ? 2 : Math.random() * N | 0, D = G.crew.map((c, i) => mkDriver(c.w, k0, i)); sparks.length = 0; rep = null; run = { D, rec: D.map(() => new Float32Array((G.secs + 1) * 20 * RF)), show: null, t: 0, fast: 0, over: 0, k0, pts: 0, hold: why === 'new' ? 1.1 : .5, learn: { n: 0, xy: 0, xx: 0, yy: 0, thr: 0, brk: 0, near: 0, hb: 0, starts: 0 } };
+  K = S.fit(G.car(), T); B = G.senses(); const N = T.N, k0 = G.course === 0 && G.run < 3 ? 2 : Math.random() * N | 0, D = G.crew.map((c, i) => mkDriver(c.w, k0, i)); sparks.length = 0; rep = null; run = { D, key: carKey(), rec: D.map(() => new Float32Array((G.secs + 1) * 20 * RF)), show: null, t: 0, fast: 0, over: 0, k0, pts: 0, hold: why === 'new' ? 1.1 : .5, learn: { n: 0, xy: 0, xx: 0, yy: 0, thr: 0, brk: 0, near: 0, hb: 0, starts: 0 } };
   if (first) { const d = mkDriver(G.first.w, k0, 99); d.old = true; d.pn = null; d.k = D.length; run.rec.push(new Float32Array((G.secs + 1) * 20 * RF)); D.push(d); } if (cam.lead >= D.length) cam.lead = 0; practice(); ui && ui.run(why);
 }
 /* ---- one on one: your best against theirs. one leads, the other has to stay on their door, then they swap ---------------------------------------------- */
@@ -147,7 +148,7 @@ function step() { // 1/160 s
 function update(dt, fast = 1) {
   time += dt; if (!menu) { G.time += dt; rate.t += dt * fast; rate.u = (rate.u || 0) + dt; if (rate.t > 30) { const m = (o, v) => o ? o * .6 + v * .4 : v; G.rate = m(G.rate, rate.a / rate.t); rate.now = m(rate.now, rate.a / rate.u); rate.a = rate.t = rate.u = 0; } }
   if (!run) return; if (run.hold > 0) { if (!ui.holding()) run.hold -= dt; acc = 0; return; }
-  hop(dt); if (!run.over) { acc = Math.min(acc + dt * fast, .12 * fast); while (acc >= S.DT && !run.over) { step(); acc -= S.DT; } }
+  hop(dt); if (!run.over) { acc = Math.min(acc + dt * fast, .12 * fast); while (acc >= S.DT && !run.over) { step(); acc -= S.DT; } if ((peekT += dt) > .1) { peekT = 0; peek(); } }
   else if (rep) { rep.t += dt * rep.sp; if (rep.t >= rep.len) endReplay(); }
   else { run.over += dt; if (!run.done) { if (menu) { newRun(''); return; } const wait = (pend !== null || due && !duel && !ready) && run.over < 1.5; if (!wait) endRun(); else ui.waiting(); } else if (run.over > run.pause && !ui.blocked()) next(); if (run && run.done && !run.pause) run.pause = run.over + (pace() > 2 ? 1.1 : pace() > 1 ? 1.5 : 2.1); }
 }
